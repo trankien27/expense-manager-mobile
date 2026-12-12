@@ -10,8 +10,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { shortDate, today } from './domain';
 
 export const colors = {
-  ink: '#182b22', muted: '#537063', paper: '#f8f9f4', white: '#ffffff', green: '#215b42',
-  deep: '#173f32', light: '#e7f0e5', border: '#dce6da', amber: '#a76236', danger: '#a43538',
+  ink: '#19243c', muted: '#68758e', paper: '#edf3ff', white: '#ffffff', green: '#2767f5',
+  deep: '#143db7', light: '#e8f0ff', border: '#dce5f3', amber: '#e16b43', danger: '#d54655',
 };
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 export function Icon({ name, size = 20, color = colors.green }: { name: IconName; size?: number; color?: string }) {
@@ -23,7 +23,7 @@ export function Action({ label, icon, onPress, tone = 'primary', disabled, loadi
   disabled?: boolean; loading?: boolean;
 }) {
   const foreground = tone === 'primary' ? colors.white : tone === 'danger' ? colors.danger : colors.green;
-  return <Pressable accessibilityRole="button" disabled={disabled || loading} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || loading} onPress={onPress}
     style={({ pressed }) => [styles.action, tone === 'primary' && styles.primary, tone === 'danger' && styles.danger,
       (pressed || disabled || loading) && { opacity: 0.7 }]}>
     {loading ? <ActivityIndicator color={foreground} /> : icon && <Icon name={icon} color={foreground} size={18} />}
@@ -48,7 +48,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 }
 
 export function Options({ label, value, options, onChange }: {
-  label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (next: string) => void;
+  label: string; value: string; options: readonly { value: string; label: string }[]; onChange: (next: string) => void;
 }) {
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><View style={styles.chips}>
     {options.map(item => {
@@ -120,7 +120,7 @@ export const styles = StyleSheet.create({
   primary: { backgroundColor: colors.green },
   danger: { backgroundColor: '#faeeee' },
   actionLabel: { fontSize: 14, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light, borderRadius: 14 },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light, borderRadius: 22 },
   field: { gap: 7 },
   label: { fontWeight: '700', color: colors.ink, fontSize: 14 },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, minHeight: 48, paddingHorizontal: 13,
@@ -132,7 +132,7 @@ export const styles = StyleSheet.create({
   chipSelectedText: { color: colors.deep, fontWeight: '800' },
   error: { flexDirection: 'row', gap: 7, alignItems: 'center', padding: 12, borderRadius: 13, backgroundColor: '#faeeee' },
   errorText: { flex: 1, color: colors.danger, fontSize: 13 },
-  card: { padding: 16, backgroundColor: colors.white, borderRadius: 19, borderWidth: 1, borderColor: colors.border, gap: 13 },
+  card: { padding: 17, backgroundColor: colors.white, borderRadius: 22, gap: 14 },
   sectionTitle: { fontSize: 19, fontWeight: '800', color: colors.ink, letterSpacing: -0.5, flexShrink: 1 },
   empty: { alignItems: 'center', paddingVertical: 18, paddingHorizontal: 12, gap: 8 },
   emptyIcon: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.light },

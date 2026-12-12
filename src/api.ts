@@ -37,7 +37,8 @@ function restoreSession() {
 
 function cookieUpdates(headers: Headers) {
   const getSetCookie = (headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
-  const cookies = getSetCookie?.call(headers) ?? [headers.get('set-cookie') ?? ''];
+  const all = getSetCookie?.call(headers);
+  const cookies = all?.length ? all : [headers.get('set-cookie') ?? ''];
   return cookies.flatMap(value => value.split(/,(?=\s*[^=;,\s]+=)/)).map(value => value.trim());
 }
 
