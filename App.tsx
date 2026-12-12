@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, clearSession } from './src/api';
+import { api, ApiError, clearSession, enrollRefreshToken, logout } from './src/api';
 import { formatMoney, message, roleLabel, today } from './src/domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
@@ -49,7 +49,11 @@ function Session() {
   const profile = useQuery({
     queryKey: ['profile'],
     queryFn: async () => {
-      try { return await api<Profile>('/auth/me'); }
+      try {
+        const current = await api<Profile>('/auth/me');
+        await enrollRefreshToken();
+        return current;
+      }
       catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           await clearSession();
@@ -68,7 +72,7 @@ function Session() {
     <Action label="Thử lại" onPress={() => void profile.refetch()} /></View>;
   if (!profile.data) return <SessionScreen onLogin={setProfile} />;
   return <Workspace profile={profile.data} onLogout={async () => {
-    try { await api('/auth/logout', 'POST'); }
+    try { await logout(); }
     catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; }
     await clearSession();
     setProfile(null);
@@ -150,7 +154,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const monthly = useQuery({ queryKey: [root, 'monthly', month],
     queryFn: () => api<Monthly>(root + '/reports/monthly?month=' + month), enabled: tab === 'overview' || tab === 'report' });
   const recent = useQuery({ queryKey: [root, 'recent'],
-    queryFn: () => api<TransactionPage>(root + '/transactions'), enabled: tab === 'overview' });
+    queryFn: () => api<TransactionPage>(root + '/transactions'), enabled: tab === 'overview' || panel?.type === 'entry' });
   const recurring = useQuery({ queryKey: [root, 'recurring'],
     queryFn: () => api<Recurring[]>(root + '/reports/recurring'), enabled: tab === 'report' });
   const history = useInfiniteQuery({
@@ -243,7 +247,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         <Text style={styles.navLabel}>{item.label}</Text>
       </Pressable>)}
     </View>
-    {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows}
+    {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
       previous={panel.transaction} template={panel.template} close={close} saved={saved} />}
     {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows} close={close} saved={saved} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { api } from './api';
+import { api, login } from './api';
 import { CategoryIcon } from './category-icons';
 import { accountLabel, formatMoney, kindLabel, message, monthLabel, roleLabel, shortDate, shiftMonth, today } from './domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction } from './domain';
@@ -22,7 +22,7 @@ export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void
         await api('/auth/register', 'POST', { username, displayName, password });
         setRegister(false);
       }
-      await api('/auth/login', 'POST', { username, password });
+      await login(username, password);
       onLogin(await api<Profile>('/auth/me'));
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }

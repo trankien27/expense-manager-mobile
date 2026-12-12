@@ -13,7 +13,7 @@ npm start
 
 Quét mã QR của Expo bằng Expo Go tương thích với SDK 58. Điện thoại và máy phát triển cần kết nối được với nhau để tải mã JavaScript.
 
-Mobile mặc định gọi API tại `https://expense-manager-be.fly.dev`. Khi dùng một API HTTPS riêng để kiểm thử, đặt `EXPO_PUBLIC_API_ORIGIN` bằng origin của môi trường đó và khởi động lại Expo. Biến này là URL công khai. API dùng phiên cookie và CSRF hiện có. Mobile lưu cookie phiên trong SecureStore.
+Mobile mặc định gọi API tại `https://expense-manager-be.fly.dev`. Khi dùng một API HTTPS riêng để kiểm thử, đặt `EXPO_PUBLIC_API_ORIGIN` bằng origin của môi trường đó và khởi động lại Expo. Biến này là URL công khai. API dùng phiên cookie và CSRF hiện có. Mobile lưu cookie và refresh token trong SecureStore. Khi cookie hết hạn, app tự xoay refresh token để lấy phiên mới; sau 90 ngày không mở app hoặc khi đăng xuất, cần đăng nhập lại. Backend và script SQL `002_mobile_refresh_tokens.sql` phải được triển khai trước bản mobile này.
 
 ## Cập nhật Android
 

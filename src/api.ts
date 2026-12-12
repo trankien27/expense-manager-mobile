@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 const sessionName = '__Host-ChiTieu';
 const antiforgeryName = '__Host-ChiTieuCsrf';
 const storeKey = 'expense_manager_session_v1';
+const refreshStoreKey = 'expense_manager_refresh_v1';
 const configured = (process.env.EXPO_PUBLIC_API_ORIGIN ?? 'https://expense-manager-be.fly.dev').trim();
 const configuredOrigin = new URL(configured);
 if (configuredOrigin.protocol !== 'https:' || configuredOrigin.pathname !== '/' ||
@@ -19,19 +20,30 @@ export class ApiError extends Error {
 }
 
 let session: string | null = null;
+let refreshToken: string | null = null;
 let antiCookie: string | null = null;
 let csrfToken: string | undefined;
 let csrfRequest: Promise<string> | undefined;
 let restoreRequest: Promise<void> | undefined;
+let refreshRequest: Promise<void> | undefined;
 
 function restoreSession() {
   if (Platform.OS === 'web') return Promise.resolve();
-  restoreRequest ??= SecureStore.getItemAsync(storeKey).then(value => {
-    if (value) {
-      const cookie = JSON.parse(value) as { origin?: string; value?: string };
-      if (cookie.origin === configuredOrigin.origin && typeof cookie.value === 'string') session = cookie.value;
-    }
-  }).catch(() => {});
+  restoreRequest ??= Promise.all([SecureStore.getItemAsync(storeKey), SecureStore.getItemAsync(refreshStoreKey)])
+    .then(([cookieValue, tokenValue]) => {
+      if (cookieValue) {
+        try {
+          const cookie = JSON.parse(cookieValue) as { origin?: string; value?: string };
+          if (cookie.origin === configuredOrigin.origin && typeof cookie.value === 'string') session = cookie.value;
+        } catch { /* Ignore a damaged old cookie and try the refresh token. */ }
+      }
+      if (tokenValue) {
+        try {
+          const token = JSON.parse(tokenValue) as { origin?: string; value?: string };
+          if (token.origin === configuredOrigin.origin && typeof token.value === 'string') refreshToken = token.value;
+        } catch { /* A damaged token requires signing in again. */ }
+      }
+    }).catch(() => {});
   return restoreRequest;
 }
 
@@ -63,12 +75,22 @@ function resetCsrf() {
   csrfRequest = undefined;
 }
 
+async function rememberRefreshToken(value: string | null) {
+  refreshToken = value;
+  if (Platform.OS === 'web') return;
+  if (value) await SecureStore.setItemAsync(refreshStoreKey, JSON.stringify({ origin: configuredOrigin.origin, value }));
+  else await SecureStore.deleteItemAsync(refreshStoreKey);
+}
+
 export async function clearSession() {
   await restoreSession();
   resetCsrf();
   session = null;
   antiCookie = null;
-  if (Platform.OS !== 'web') await SecureStore.deleteItemAsync(storeKey);
+  refreshToken = null;
+  if (Platform.OS !== 'web') await Promise.all([
+    SecureStore.deleteItemAsync(storeKey), SecureStore.deleteItemAsync(refreshStoreKey),
+  ]);
 }
 
 async function send<T>(path: string, method: string, body?: unknown, version?: number, token?: string): Promise<T> {
@@ -113,19 +135,71 @@ function getCsrf() {
   return csrfRequest;
 }
 
+async function refreshSession() {
+  if (Platform.OS === 'web' || !refreshToken) throw new ApiError(401, 'refresh_missing', 'Vui lòng đăng nhập lại.');
+  refreshRequest ??= (async () => {
+    const current = refreshToken;
+    try {
+      let response: { refreshToken: string };
+      try { response = await send('/auth/mobile/refresh', 'POST', { refreshToken: current }, undefined, await getCsrf()); }
+      catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'csrf_invalid') throw error;
+        resetCsrf();
+        response = await send('/auth/mobile/refresh', 'POST', { refreshToken: current }, undefined, await getCsrf());
+      }
+      await rememberRefreshToken(response.refreshToken);
+      resetCsrf();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) await clearSession();
+      throw error;
+    }
+  })().finally(() => { refreshRequest = undefined; });
+  return refreshRequest;
+}
+
+async function sendAuthenticated<T>(path: string, method: string, body?: unknown, version?: number, token?: string): Promise<T> {
+  try { return await send<T>(path, method, body, version, token); }
+  catch (error) {
+    if (Platform.OS === 'web' || path.startsWith('/auth/mobile/') || path === '/auth/login' ||
+      !(error instanceof ApiError) || error.status !== 401 || !refreshToken) throw error;
+    await refreshSession();
+    return send<T>(path, method, body, version, token);
+  }
+}
+
 export async function api<T>(path: string, method = 'GET', body?: unknown, version?: number): Promise<T> {
   await restoreSession();
-  if (method === 'GET') return send<T>(path, method);
+  if (method === 'GET') return sendAuthenticated<T>(path, method);
   const token = await getCsrf();
   try {
-    const result = await send<T>(path, method, body, version, token);
-    if (path === '/auth/login' || path === '/auth/logout') resetCsrf();
+    const result = await sendAuthenticated<T>(path, method, body, version, token);
+    if (path === '/auth/login' || path === '/auth/logout' || path === '/auth/mobile/login' || path === '/auth/mobile/logout') resetCsrf();
     return result;
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 'csrf_invalid') throw error;
     resetCsrf();
-    const result = await send<T>(path, method, body, version, await getCsrf());
-    if (path === '/auth/login' || path === '/auth/logout') resetCsrf();
+    const result = await sendAuthenticated<T>(path, method, body, version, await getCsrf());
+    if (path === '/auth/login' || path === '/auth/logout' || path === '/auth/mobile/login' || path === '/auth/mobile/logout') resetCsrf();
     return result;
   }
+}
+
+export async function login(username: string, password: string) {
+  if (Platform.OS === 'web') return api('/auth/login', 'POST', { username, password });
+  const result = await api<{ refreshToken: string }>('/auth/mobile/login', 'POST', { username, password });
+  await rememberRefreshToken(result.refreshToken);
+}
+
+export async function enrollRefreshToken() {
+  await restoreSession();
+  if (Platform.OS === 'web' || refreshToken) return;
+  const result = await api<{ refreshToken: string }>('/auth/mobile/enroll', 'POST');
+  await rememberRefreshToken(result.refreshToken);
+}
+
+export async function logout() {
+  await restoreSession();
+  if (Platform.OS !== 'web' && refreshToken)
+    await api('/auth/mobile/logout', 'POST', { refreshToken });
+  else await api('/auth/logout', 'POST');
 }
