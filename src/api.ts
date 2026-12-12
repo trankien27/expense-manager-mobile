@@ -1,6 +1,7 @@
 import { fetch as nativeFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { cached, clearLocalUser, prepareLocalData, recordMutation, remember, setLocalUser } from './local-data';
 
 const sessionName = '__Host-ChiTieu';
 const antiforgeryName = '__Host-ChiTieuCsrf';
@@ -91,7 +92,15 @@ export async function clearSession() {
   if (Platform.OS !== 'web') await Promise.all([
     SecureStore.deleteItemAsync(storeKey), SecureStore.deleteItemAsync(refreshStoreKey),
   ]);
+  try { await clearLocalUser(); } catch { /* Session removal must still succeed if the local database is unavailable. */ }
 }
+
+export async function prepareOfflineData() {
+  await restoreSession();
+  await prepareLocalData(Boolean(session || refreshToken));
+}
+
+export { cached };
 
 async function send<T>(path: string, method: string, body?: unknown, version?: number, token?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -169,17 +178,35 @@ async function sendAuthenticated<T>(path: string, method: string, body?: unknown
 
 export async function api<T>(path: string, method = 'GET', body?: unknown, version?: number): Promise<T> {
   await restoreSession();
-  if (method === 'GET') return sendAuthenticated<T>(path, method);
+  if (method === 'GET') {
+    try {
+      const result = await sendAuthenticated<T>(path, method);
+      try {
+        if (path === '/auth/me' && result && typeof result === 'object' && 'id' in result)
+          await setLocalUser(String(result.id));
+        await remember(path, result);
+      } catch { /* A cache failure must not hide a successful API response. */ }
+      return result;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status >= 500) {
+        const local = cached<T>(path);
+        if (local !== undefined) return local;
+      }
+      throw error;
+    }
+  }
   const token = await getCsrf();
   try {
     const result = await sendAuthenticated<T>(path, method, body, version, token);
     if (path === '/auth/login' || path === '/auth/logout' || path === '/auth/mobile/login' || path === '/auth/mobile/logout') resetCsrf();
+    try { await recordMutation(path, method, result); } catch { /* Server write already succeeded. */ }
     return result;
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 'csrf_invalid') throw error;
     resetCsrf();
     const result = await sendAuthenticated<T>(path, method, body, version, await getCsrf());
     if (path === '/auth/login' || path === '/auth/logout' || path === '/auth/mobile/login' || path === '/auth/mobile/logout') resetCsrf();
+    try { await recordMutation(path, method, result); } catch { /* Server write already succeeded. */ }
     return result;
   }
 }
@@ -187,6 +214,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, versi
 export async function login(username: string, password: string) {
   if (Platform.OS === 'web') return api('/auth/login', 'POST', { username, password });
   const result = await api<{ refreshToken: string }>('/auth/mobile/login', 'POST', { username, password });
+  try { await clearLocalUser(); } catch { /* Login already succeeded. */ }
   await rememberRefreshToken(result.refreshToken);
 }
 

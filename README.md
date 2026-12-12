@@ -15,6 +15,12 @@ Quét mã QR của Expo bằng Expo Go tương thích với SDK 58. Điện tho�
 
 Mobile mặc định gọi API tại `https://expense-manager-be.fly.dev`. Khi dùng một API HTTPS riêng để kiểm thử, đặt `EXPO_PUBLIC_API_ORIGIN` bằng origin của môi trường đó và khởi động lại Expo. Biến này là URL công khai. API dùng phiên cookie và CSRF hiện có. Mobile lưu cookie và refresh token trong SecureStore. Khi cookie hết hạn, app tự xoay refresh token để lấy phiên mới; sau 90 ngày không mở app hoặc khi đăng xuất, cần đăng nhập lại. Backend và script SQL `002_mobile_refresh_tokens.sql` phải được triển khai trước bản mobile này.
 
+## Dữ liệu trên điện thoại
+
+App lưu bản gần nhất của quỹ, tài khoản, danh mục, giao dịch, thành viên và báo cáo trong SQLite trên điện thoại. Khi mở app, dữ liệu đã lưu xuất hiện trước và app tự gọi API để làm mới. Nếu API tạm không truy cập được, app tiếp tục hiển thị bản đã lưu. Các lần gọi API thành công sẽ cập nhật bản local; sau khi ghi giao dịch hoặc sửa dữ liệu thành công, app cập nhật danh sách local và làm mới các báo cáo từ API. Ghi hoặc sửa khi hoàn toàn mất mạng hiện cần chờ kết nối trở lại.
+
+Dữ liệu được tách theo tài khoản đăng nhập. Đăng xuất xóa bản local của tài khoản đó trên thiết bị. Mật khẩu không lưu trong SQLite.
+
 ## Cập nhật Android
 
 App tự kiểm tra bản phát hành công khai mới nhất của [expense-manager-mobile](https://github.com/trankien27/expense-manager-mobile/releases) khi mở app. Mục **Khác → Cập nhật** hiển thị phiên bản đang cài, kết quả kiểm tra và nút kiểm tra lại. Nếu có bản mới kèm file `.apk`, nút tải sẽ mở trình duyệt để tải APK từ GitHub. Việc cài đặt vẫn do Android xác nhận.

@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError, clearSession, enrollRefreshToken, logout } from './src/api';
+import { api, ApiError, cached, clearSession, enrollRefreshToken, logout, prepareOfflineData } from './src/api';
 import { formatMoney, message, roleLabel, today } from './src/domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
@@ -35,12 +35,14 @@ type ModalState =
   | { type: 'revokeInvite'; row: Invitation };
 
 export default function App() {
+  const [localReady, setLocalReady] = useState(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
     return () => sub.remove();
   }, []);
+  useEffect(() => { void prepareOfflineData().catch(() => {}).finally(() => setLocalReady(true)); }, []);
   return <SafeAreaProvider><QueryClientProvider client={queryClient}>
-    <SafeAreaView style={styles.safe}><StatusBar style="dark" /><Session /></SafeAreaView>
+    <SafeAreaView style={styles.safe}><StatusBar style="dark" />{localReady ? <Session /> : <Loading label="Đang mở dữ liệu đã lưu…" />}</SafeAreaView>
   </QueryClientProvider></SafeAreaProvider>;
 }
 
@@ -48,6 +50,7 @@ function Session() {
   const client = useQueryClient();
   const profile = useQuery({
     queryKey: ['profile'],
+    initialData: () => cached<Profile>('/auth/me'), initialDataUpdatedAt: 0,
     queryFn: async () => {
       try {
         const current = await api<Profile>('/auth/me');
@@ -81,7 +84,8 @@ function Session() {
 
 function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Promise<void> }) {
   const client = useQueryClient();
-  const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Fund[]>('/funds') });
+  const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Fund[]>('/funds'),
+    initialData: () => cached<Fund[]>('/funds'), initialDataUpdatedAt: 0 });
   const update = useQuery({ queryKey: ['app-update'], queryFn: checkForUpdates,
     enabled: Platform.OS === 'android', staleTime: 60 * 60 * 1000 });
   const [fundId, setFundId] = useState('');
@@ -148,15 +152,25 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const [refreshing, setRefreshing] = useState(false);
   const owner = fund.role === 'owner';
   const canRecord = fund.role !== 'viewer';
-  const accounts = useQuery({ queryKey: [root, 'accounts'], queryFn: () => api<Account[]>(root + '/accounts') });
-  const categories = useQuery({ queryKey: [root, 'categories'], queryFn: () => api<Category[]>(root + '/categories') });
-  const summary = useQuery({ queryKey: [root, 'summary'], queryFn: () => api<Summary>(root + '/summary'), enabled: tab === 'overview' || tab === 'accounts' || tab === 'report' });
+  const accounts = useQuery({ queryKey: [root, 'accounts'], queryFn: () => api<Account[]>(root + '/accounts'),
+    initialData: () => cached<Account[]>(root + '/accounts'), initialDataUpdatedAt: 0 });
+  const categories = useQuery({ queryKey: [root, 'categories'], queryFn: () => api<Category[]>(root + '/categories'),
+    initialData: () => cached<Category[]>(root + '/categories'), initialDataUpdatedAt: 0 });
+  const summary = useQuery({ queryKey: [root, 'summary'], queryFn: () => api<Summary>(root + '/summary'),
+    initialData: () => cached<Summary>(root + '/summary'), initialDataUpdatedAt: 0,
+    enabled: tab === 'overview' || tab === 'accounts' || tab === 'report' });
   const monthly = useQuery({ queryKey: [root, 'monthly', month],
-    queryFn: () => api<Monthly>(root + '/reports/monthly?month=' + month), enabled: tab === 'overview' || tab === 'report' });
+    queryFn: () => api<Monthly>(root + '/reports/monthly?month=' + month),
+    initialData: () => cached<Monthly>(root + '/reports/monthly?month=' + month), initialDataUpdatedAt: 0,
+    enabled: tab === 'overview' || tab === 'report' });
   const recent = useQuery({ queryKey: [root, 'recent'],
-    queryFn: () => api<TransactionPage>(root + '/transactions'), enabled: tab === 'overview' || panel?.type === 'entry' });
+    queryFn: () => api<TransactionPage>(root + '/transactions'),
+    initialData: () => cached<TransactionPage>(root + '/transactions'), initialDataUpdatedAt: 0,
+    enabled: tab === 'overview' || panel?.type === 'entry' });
   const recurring = useQuery({ queryKey: [root, 'recurring'],
-    queryFn: () => api<Recurring[]>(root + '/reports/recurring'), enabled: tab === 'report' });
+    queryFn: () => api<Recurring[]>(root + '/reports/recurring'),
+    initialData: () => cached<Recurring[]>(root + '/reports/recurring'), initialDataUpdatedAt: 0,
+    enabled: tab === 'report' });
   const history = useInfiniteQuery({
     queryKey: [root, 'history', month, kind], initialPageParam: '',
     queryFn: ({ pageParam }) => {
@@ -166,10 +180,19 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       return api<TransactionPage>(`${root}/transactions?${query}`);
     },
     getNextPageParam: page => page.nextCursor ?? undefined, enabled: tab === 'history',
+    initialData: () => {
+      const query = new URLSearchParams({ month });
+      if (kind) query.set('kind', kind);
+      const page = cached<TransactionPage>(`${root}/transactions?${query}`);
+      return page ? { pages: [page], pageParams: [''] } : undefined;
+    }, initialDataUpdatedAt: 0,
   });
-  const members = useQuery({ queryKey: [root, 'members'], queryFn: () => api<Member[]>(root + '/members'), enabled: tab === 'settings' && owner });
+  const members = useQuery({ queryKey: [root, 'members'], queryFn: () => api<Member[]>(root + '/members'),
+    initialData: () => cached<Member[]>(root + '/members'), initialDataUpdatedAt: 0, enabled: tab === 'settings' && owner });
   const invitations = useQuery({ queryKey: [root, 'invitations'],
-    queryFn: () => api<Invitation[]>(root + '/invitations'), enabled: tab === 'settings' && owner });
+    queryFn: () => api<Invitation[]>(root + '/invitations'),
+    initialData: () => cached<Invitation[]>(root + '/invitations'), initialDataUpdatedAt: 0,
+    enabled: tab === 'settings' && owner });
   const accountRows = accounts.data ?? [];
   const categoryRows = categories.data ?? [];
   const activeAccount = accountRows.some(row => !row.archivedAt);
