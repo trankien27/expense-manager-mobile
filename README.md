@@ -21,6 +21,10 @@ App lưu bản gần nhất của quỹ, tài khoản, danh mục, giao dịch, 
 
 Dữ liệu được tách theo tài khoản đăng nhập. Đăng xuất xóa bản local của tài khoản đó trên thiết bị. Mật khẩu không lưu trong SQLite.
 
+## Báo cáo
+
+Trang Báo cáo ưu tiên khoản chi của tháng đang chọn, so sánh với tháng trước, cơ cấu danh mục, xu hướng thu chi sáu tháng và tổng tài sản. Xu hướng được lấy từ API báo cáo tháng hiện có và dùng bản local đã lưu khi API chưa truy cập được; không cần thay đổi backend.
+
 ## Cập nhật Android
 
 App tự kiểm tra bản phát hành công khai mới nhất của [expense-manager-mobile](https://github.com/trankien27/expense-manager-mobile/releases) khi mở app. Mục **Khác → Cập nhật** hiển thị phiên bản đang cài, kết quả kiểm tra và nút kiểm tra lại. Nếu có bản mới kèm file `.apk`, nút tải sẽ mở trình duyệt để tải APK từ GitHub. Việc cài đặt vẫn do Android xác nhận.

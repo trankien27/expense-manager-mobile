@@ -5,9 +5,9 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, cached, clearSession, enrollRefreshToken, logout, prepareOfflineData } from './src/api';
-import { formatMoney, message, roleLabel, today } from './src/domain';
+import { formatMoney, message, roleLabel, shiftMonth, today } from './src/domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
@@ -98,13 +98,13 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
     setTab(next);
     setPanel(null);
   }
-  const featured = tab === 'overview' || tab === 'accounts';
+  const featured = tab === 'overview' || tab === 'accounts' || tab === 'report';
   const header = <View style={[styles.header, featured && styles.headerFeatured]}>
     {tab === 'history' && <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />}
     {tab === 'overview' && <View style={styles.greeting}><Text style={styles.greetingSmall}>Xin chào,</Text>
       <Text numberOfLines={1} style={styles.greetingName}>{profile.displayName}</Text></View>}
-    {tab === 'accounts' && <Text style={styles.featuredTitle}>Tài khoản của tôi</Text>}
-    <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+    {(tab === 'accounts' || tab === 'report') && <Text style={[styles.featuredTitle, tab === 'report' && styles.reportHeaderTitle]}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
+    <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured, tab === 'report' && styles.reportFundPicker]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
       onPress={() => setPanel({ type: 'funds' })}>
       <View style={[styles.brandIcon, featured && styles.brandIconFeatured]}><Icon name="wallet-outline" size={19} color={featured ? colors.white : colors.green} /></View>
       <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund?.name ?? 'Chi tiêu gia đình'}</Text>
@@ -163,6 +163,15 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     queryFn: () => api<Monthly>(root + '/reports/monthly?month=' + month),
     initialData: () => cached<Monthly>(root + '/reports/monthly?month=' + month), initialDataUpdatedAt: 0,
     enabled: tab === 'overview' || tab === 'report' });
+  const trendMonths = Array.from({ length: 5 }, (_, index) => shiftMonth(month, index - 5));
+  const previousMonths = useQueries({ queries: trendMonths.map(trendMonth => ({
+    queryKey: [root, 'monthly', trendMonth],
+    queryFn: () => api<Monthly>(root + '/reports/monthly?month=' + trendMonth),
+    initialData: () => cached<Monthly>(root + '/reports/monthly?month=' + trendMonth),
+    initialDataUpdatedAt: 0,
+    staleTime: 5 * 60 * 1000,
+    enabled: tab === 'report',
+  })) });
   const recent = useQuery({ queryKey: [root, 'recent'],
     queryFn: () => api<TransactionPage>(root + '/transactions'),
     initialData: () => cached<TransactionPage>(root + '/transactions'), initialDataUpdatedAt: 0,
@@ -216,7 +225,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   return <>
     <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.green} />}>
-      {tab !== 'overview' && tab !== 'accounts' && <Text accessibilityRole="header" style={styles.pageTitle}>{tab === 'history' ? 'Lịch sử ghi chép' : tab === 'report' ? 'Báo cáo' : 'Khác'}</Text>}
+      {tab !== 'overview' && tab !== 'accounts' && tab !== 'report' && <Text accessibilityRole="header" style={styles.pageTitle}>{tab === 'history' ? 'Lịch sử ghi chép' : 'Khác'}</Text>}
       {tab === 'history' && <MonthControl month={month} change={setMonth} />}
       <ErrorNote error={error ? message(error) : ''} />
       {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
@@ -240,7 +249,10 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
               onPress={() => void history.fetchNextPage()} />} />
         </>}
         {tab === 'report' && <Report monthly={monthly.data} summary={summary.data} recurring={recurring.data ?? []}
+          trend={[...trendMonths.map((trendMonth, index) => ({ month: trendMonth, data: previousMonths[index].data })),
+            { month, data: monthly.data }]}
           monthControl={<MonthControl month={month} change={setMonth} />}
+          goAccounts={() => changeTab('accounts')}
           reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />}
         {tab === 'settings' && <><Card><View style={styles.profileRow}><View style={styles.avatar}><Text style={styles.avatarText}>{profile.displayName.trim().charAt(0).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}><Text style={styles.profileName}>{profile.displayName}</Text><Text style={styles.subtitle}>@{profile.username} · {roleLabel[fund.role]}</Text></View></View>
@@ -396,8 +408,10 @@ const styles = StyleSheet.create({
   greetingSmall: { color: '#dce8ff', fontSize: 14 },
   greetingName: { color: colors.white, fontSize: 23, fontWeight: '800' },
   featuredTitle: { width: '100%', color: colors.white, fontSize: 23, fontWeight: '800', marginBottom: 10 },
+  reportHeaderTitle: { width: 'auto', flex: 1, marginBottom: 0 },
   fundPicker: { flex: 1, flexDirection: 'row', gap: 9, alignItems: 'center', minHeight: 44 },
   fundPickerFeatured: { backgroundColor: '#ffffff20', borderRadius: 17, paddingHorizontal: 10, paddingVertical: 7 },
+  reportFundPicker: { flex: 0, maxWidth: '58%', minWidth: 140 },
   brandIcon: { width: 37, height: 37, borderRadius: 12, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   brandIconFeatured: { backgroundColor: '#ffffff29' },
   headingText: { flexShrink: 1, gap: 2 },

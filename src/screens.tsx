@@ -149,42 +149,105 @@ function Metric({ title, value, detail, tone }: { title: string; value: string; 
   </View>;
 }
 
-export function Report({ monthly, summary, monthControl, recurring, reuse }: {
-  monthly?: Monthly; summary?: Summary; monthControl: ReactNode; recurring: Recurring[]; reuse?: (row: Recurring) => void;
+type TrendMonth = { month: string; data?: Monthly };
+
+function shortMoney(amount: string) {
+  const value = Number(amount);
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',')}tr`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return String(value);
+}
+
+export function Report({ monthly, summary, monthControl, trend, recurring, goAccounts, reuse }: {
+  monthly?: Monthly; summary?: Summary; monthControl: ReactNode; trend: TrendMonth[];
+  recurring: Recurring[]; goAccounts: () => void; reuse?: (row: Recurring) => void;
 }) {
   if (!monthly) return null;
-  const largest = Math.max(1, ...monthly.expenseByCategory.map(row => Number(row.amount)));
+  const expense = Number(monthly.totalExpense);
+  const previous = Number(monthly.comparison.previousExpense);
+  const percentChange = previous > 0 ? Math.round((expense - previous) / previous * 100) : null;
+  const comparison = previous === 0
+    ? 'Tháng trước chưa có chi tiêu'
+    : `${percentChange! > 0 ? '↑' : percentChange! < 0 ? '↓' : '='} ${Math.abs(percentChange!)}% so với ${monthly.comparison.partialMonth ? 'cùng kỳ tháng trước' : 'tháng trước'}`;
+  const comparisonColor = percentChange === null || percentChange === 0 ? colors.muted
+    : percentChange > 0 ? colors.danger : '#16855a';
+  const sorted = [...monthly.expenseByCategory].sort((a, b) => Number(b.amount) - Number(a.amount));
+  const categories = sorted.length > 4
+    ? [...sorted.slice(0, 4), { categoryId: 'other', name: 'Danh mục khác', amount: String(sorted.slice(4).reduce((sum, row) => sum + Number(row.amount), 0)) }]
+    : sorted;
+  const maxTrend = Math.max(1, ...trend.flatMap(row => row.data
+    ? [Number(row.data.totalIncome), Number(row.data.totalExpense)] : []));
   return <>
-    {summary && <View style={styles.reportHero}><Text style={styles.reportHeroLabel}>Tài chính hiện tại</Text>
-      <Text selectable style={styles.reportHeroAmount}>{formatMoney(summary.totalBalance)}</Text>
-      <View style={styles.reportHeroMetrics}><View style={styles.reportHeroMetric}><Text style={styles.reportHeroHint}>Tổng thu</Text><Text style={styles.reportHeroValue}>{formatMoney(summary.totalIncome)}</Text></View>
-        <View style={styles.reportHeroMetric}><Text style={styles.reportHeroHint}>Tổng chi</Text><Text style={styles.reportHeroValue}>{formatMoney(summary.totalExpense)}</Text></View></View></View>}
-    <Card><SectionTitle>Tình hình thu chi</SectionTitle>{monthControl}
-      <View style={styles.metrics}><Metric title="Tiền thu" value={monthly.totalIncome} tone="income" />
-        <Metric title="Tiền chi" value={monthly.totalExpense} tone="expense" /></View>
-      <View style={styles.split}><Text style={styles.hint}>Chênh lệch</Text><Text style={styles.amount}>{formatMoney(monthly.net)}</Text></View></Card>
-    <Card><SectionTitle>Cơ cấu chi tiêu</SectionTitle>
-      {monthly.expenseByCategory.length ? monthly.expenseByCategory.map(row => <View key={row.categoryId ?? 'none'} style={{ gap: 6 }}>
-        <View style={styles.split}><View style={styles.categoryReportName}><CategoryIcon name={row.name} size={31} />
-          <Text style={styles.rowTitle}>{row.name}</Text></View><Text style={styles.amount}>{formatMoney(row.amount)}</Text></View>
-        <View style={styles.track}><View style={[styles.bar, { width: `${Number(row.amount) / largest * 100}%` }]} /></View>
-      </View>) : <Empty title="Chưa có khoản chi trong tháng" icon="bar-chart-outline" />}
+    <View style={styles.reportMonth}>{monthControl}</View>
+    <View style={styles.reportMainCard}>
+      <Text style={styles.reportEyebrow}>ĐÃ CHI THÁNG NÀY</Text>
+      <Text selectable adjustsFontSizeToFit numberOfLines={1} style={styles.reportExpense}>{formatMoney(monthly.totalExpense)}</Text>
+      <View style={[styles.reportCompare, { backgroundColor: percentChange !== null && percentChange > 0 ? '#fff0f0' : '#e8f8f0' }]}>
+        <Text style={[styles.reportCompareText, { color: comparisonColor }]}>{comparison}</Text>
+      </View>
+      <View style={styles.reportDivider} />
+      <View style={styles.reportMetrics}>
+        <View style={styles.reportMetric}><Icon name="arrow-down-circle-outline" size={22} color="#16855a" />
+          <View style={styles.reportMetricBody}><Text style={styles.reportMetricLabel}>Thu</Text>
+            <Text style={[styles.reportMetricValue, { color: '#16855a' }]} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(monthly.totalIncome)}</Text></View></View>
+        <View style={styles.reportMetric}><Icon name="stats-chart-outline" size={22} color={colors.green} />
+          <View style={styles.reportMetricBody}><Text style={styles.reportMetricLabel}>Chênh lệch</Text>
+            <Text style={[styles.reportMetricValue, { color: Number(monthly.net) < 0 ? colors.danger : '#16855a' }]} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(monthly.net)}</Text></View></View>
+      </View>
+    </View>
+    <Card><SectionTitle>Chi theo danh mục</SectionTitle>
+      {categories.length ? categories.map(row => {
+        const percentage = expense > 0 ? Math.round(Number(row.amount) / expense * 100) : 0;
+        return <View key={row.categoryId ?? 'none'} style={styles.reportCategory}>
+          <View style={styles.reportCategoryHeader}>
+            {row.categoryId === 'other' ? <View style={styles.reportOtherIcon}><Icon name="ellipsis-horizontal" size={18} color={colors.amber} /></View>
+              : <CategoryIcon name={row.name} size={34} />}
+            <Text style={styles.reportCategoryName} numberOfLines={1}>{row.name}</Text>
+            <Text style={styles.reportCategoryAmount}>{formatMoney(row.amount)}</Text>
+            <Text style={styles.reportCategoryPercent}>{percentage}%</Text>
+          </View>
+          <View style={styles.reportCategoryTrack}><View style={[styles.reportCategoryFill, { width: `${percentage}%` }]} /></View>
+        </View>;
+      }) : <Empty title="Chưa có khoản chi trong tháng" detail="Ghi khoản chi đầu tiên để xem danh mục sử dụng tiền." icon="bar-chart-outline" />}
     </Card>
-    <Card><SectionTitle>So với tháng trước</SectionTitle>
-      <View style={styles.split}><Text style={styles.hint}>{monthLabel(monthly.comparison.previousMonth)}{monthly.comparison.partialMonth ? ' · cùng kỳ' : ''}</Text>
-        <Text style={styles.amount}>{formatMoney(monthly.comparison.difference)}</Text></View>
-      {monthly.comparison.changes.map(row => <View key={row.categoryId ?? 'none'} style={styles.split}>
-        <Text style={styles.rowTitle}>{row.name}</Text><Text style={styles.amount}>{formatMoney(row.difference)}</Text>
+    <Card><View style={styles.split}><SectionTitle>Xu hướng thu chi</SectionTitle>
+      <View style={styles.reportLegend}><View style={[styles.reportLegendDot, { backgroundColor: colors.green }]} /><Text style={styles.reportLegendText}>Thu</Text>
+        <View style={[styles.reportLegendDot, { backgroundColor: '#f46b75' }]} /><Text style={styles.reportLegendText}>Chi</Text></View></View>
+      {trend.some(row => row.data) ? <View style={styles.reportChart}>
+        {trend.map(row => {
+          const income = Number(row.data?.totalIncome ?? 0);
+          const outgo = Number(row.data?.totalExpense ?? 0);
+          return <View key={row.month} style={styles.reportChartGroup} accessibilityLabel={row.data
+            ? `${monthLabel(row.month)}: thu ${formatMoney(String(income))}, chi ${formatMoney(String(outgo))}`
+            : `${monthLabel(row.month)}: chưa tải dữ liệu`}>
+            <View style={styles.reportChartBars}>
+              <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{income > 0 ? shortMoney(String(income)) : ''}</Text>
+                <View style={[styles.reportChartBar, { height: income > 0 ? Math.max(4, income / maxTrend * 83) : row.data ? 0 : 3,
+                  backgroundColor: row.data ? colors.green : colors.border }]} /></View>
+              <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{outgo > 0 ? shortMoney(String(outgo)) : ''}</Text>
+                <View style={[styles.reportChartBar, { height: outgo > 0 ? Math.max(4, outgo / maxTrend * 83) : row.data ? 0 : 3,
+                  backgroundColor: row.data ? '#f46b75' : colors.border }]} /></View>
+            </View>
+            <Text style={styles.reportChartMonth}>T{Number(row.month.slice(5))}</Text>
+          </View>;
+        })}
+      </View> : <Text style={styles.hint}>Chưa có dữ liệu xu hướng.</Text>}
+      <Text style={styles.reportChartCaption}>{trend.some(row => !row.data) ? 'Một số tháng chưa tải được' :
+        `${monthLabel(monthly.month)} · Thu ${shortMoney(monthly.totalIncome)} · Chi ${shortMoney(monthly.totalExpense)}`}</Text>
+    </Card>
+    {summary && <Pressable accessibilityRole="button" accessibilityLabel="Xem tài sản hiện có" onPress={goAccounts} style={styles.reportAsset}>
+      <View style={styles.reportAssetIcon}><Icon name="wallet-outline" size={25} /></View>
+      <View style={styles.reportAssetBody}><Text style={styles.reportAssetLabel}>Tài sản hiện có</Text>
+        <Text selectable style={styles.reportAssetAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(summary.totalBalance)}</Text></View>
+      <Icon name="chevron-forward" color={colors.muted} />
+    </Pressable>}
+    {recurring.length > 0 && <Card><SectionTitle>Khoản chi lặp lại</SectionTitle>
+      {recurring.map(row => <View key={`${row.categoryId}-${row.note}`} style={styles.split}>
+        <View style={styles.rowBody}><Text style={styles.rowTitle}>{row.note}</Text>
+          <Text style={styles.hint}>{row.months} tháng · {formatMoney(row.lastAmount)} lần gần nhất</Text></View>
+        {reuse && <Action label="Ghi lại" tone="light" onPress={() => reuse(row)} />}
       </View>)}
-    </Card>
-    <Card><SectionTitle>Khoản chi lặp lại</SectionTitle>
-      {recurring.length === 0 ? <Empty title="Chưa có khoản chi lặp lại" icon="repeat-outline" /> :
-        recurring.map(row => <View key={`${row.categoryId}-${row.note}`} style={styles.split}>
-          <View style={styles.rowBody}><Text style={styles.rowTitle}>{row.note}</Text>
-            <Text style={styles.hint}>{row.months} tháng · {formatMoney(row.lastAmount)} lần gần nhất</Text></View>
-          {reuse && <Action label="Ghi lại" tone="light" onPress={() => reuse(row)} />}
-        </View>)}
-    </Card>
+    </Card>}
   </>;
 }
 
@@ -254,6 +317,46 @@ export const styles = StyleSheet.create({
   reportHeroMetric: { flex: 1, borderRadius: 16, backgroundColor: '#ffffff20', padding: 12, gap: 5 },
   reportHeroHint: { color: '#dce8ff', fontSize: 12 },
   reportHeroValue: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  reportMonth: { alignSelf: 'center', width: '100%', maxWidth: 280, backgroundColor: colors.white,
+    borderRadius: 25, paddingHorizontal: 6, paddingVertical: 3 },
+  reportMainCard: { backgroundColor: colors.white, borderRadius: 23, padding: 20, gap: 10 },
+  reportEyebrow: { color: colors.muted, fontSize: 13, fontWeight: '800', letterSpacing: 0.5 },
+  reportExpense: { color: '#ed4d5b', fontSize: 34, fontWeight: '900', letterSpacing: -1.2 },
+  reportCompare: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 7 },
+  reportCompareText: { fontSize: 12, fontWeight: '800' },
+  reportDivider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
+  reportMetrics: { flexDirection: 'row', gap: 10 },
+  reportMetric: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  reportMetricBody: { flex: 1, gap: 3 },
+  reportMetricLabel: { color: colors.muted, fontSize: 12 },
+  reportMetricValue: { fontSize: 15, fontWeight: '800' },
+  reportCategory: { gap: 6, marginTop: 13 },
+  reportCategoryHeader: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  reportOtherIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#fff0c9', alignItems: 'center', justifyContent: 'center' },
+  reportCategoryName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '700' },
+  reportCategoryAmount: { color: colors.ink, fontSize: 12, fontWeight: '800' },
+  reportCategoryPercent: { color: colors.muted, fontSize: 12, minWidth: 32, textAlign: 'right' },
+  reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: '#e4e9f2', marginLeft: 41 },
+  reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: '#f46b75' },
+  reportLegend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reportLegendDot: { width: 8, height: 8, borderRadius: 3, marginLeft: 5 },
+  reportLegendText: { color: colors.muted, fontSize: 11 },
+  reportChart: { height: 141, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderColor: colors.border,
+    paddingTop: 12 },
+  reportChartGroup: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', minWidth: 0 },
+  reportChartBars: { height: 109, flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
+  reportChartColumn: { height: 109, alignItems: 'center', justifyContent: 'flex-end' },
+  reportChartValue: { fontSize: 9, fontWeight: '700', color: colors.ink, height: 18 },
+  reportChartBar: { width: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  reportChartMonth: { height: 20, marginTop: 4, color: colors.muted, fontSize: 11, fontWeight: '700' },
+  reportChartCaption: { color: colors.muted, fontSize: 12, textAlign: 'center' },
+  reportAsset: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.white,
+    borderRadius: 20, padding: 18 },
+  reportAssetIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.light,
+    alignItems: 'center', justifyContent: 'center' },
+  reportAssetBody: { flex: 1, gap: 3 },
+  reportAssetLabel: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+  reportAssetAmount: { color: colors.green, fontSize: 22, fontWeight: '900' },
   split: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
   categoryReportName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   metrics: { flexDirection: 'row', gap: 9 },
