@@ -5,7 +5,7 @@ const repository = 'expense-manager-mobile';
 const apiUrl = `https://api.github.com/repos/${owner}/${repository}/releases/latest`;
 const releaseBase = `https://github.com/${owner}/${repository}/releases`;
 
-type ReleaseAsset = { name?: unknown; browser_download_url?: unknown };
+type ReleaseAsset = { name?: unknown; browser_download_url?: unknown; size?: unknown };
 type GithubRelease = { tag_name?: unknown; html_url?: unknown; assets?: unknown };
 
 export type UpdateCheck = {
@@ -14,6 +14,7 @@ export type UpdateCheck = {
   latestVersion?: string;
   releaseUrl?: string;
   apkUrl?: string;
+  apkSize?: number;
 };
 
 function versionParts(value: string): [number, number, number] | null {
@@ -46,7 +47,8 @@ export function classifyRelease(installedVersion: string, response: GithubReleas
   const apk = assets.find(asset => typeof asset.name === 'string' && asset.name.toLowerCase().endsWith('.apk') &&
     typeof asset.browser_download_url === 'string' && asset.browser_download_url.startsWith(`${releaseBase}/download/`));
   if (!apk) return { status: 'no-apk', installedVersion, latestVersion, releaseUrl };
-  return { status: 'update', installedVersion, latestVersion, releaseUrl, apkUrl: apk.browser_download_url as string };
+  return { status: 'update', installedVersion, latestVersion, releaseUrl, apkUrl: apk.browser_download_url as string,
+    apkSize: typeof apk.size === 'number' && Number.isSafeInteger(apk.size) && apk.size > 0 ? apk.size : undefined };
 }
 
 export async function checkForUpdates(): Promise<UpdateCheck> {

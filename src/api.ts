@@ -2,6 +2,7 @@ import { fetch as nativeFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { cached, clearLocalUser, prepareLocalData, recordMutation, remember, setLocalUser } from './local-data';
+import { demoApi } from './demo-api';
 
 const sessionName = '__Host-ChiTieu';
 const antiforgeryName = '__Host-ChiTieuCsrf';
@@ -177,6 +178,7 @@ async function sendAuthenticated<T>(path: string, method: string, body?: unknown
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown, version?: number): Promise<T> {
+  if (process.env.EXPO_PUBLIC_DEMO === '1') return demoApi<T>(path, method);
   await restoreSession();
   if (method === 'GET') {
     try {

@@ -27,7 +27,7 @@ Trang Báo cáo ưu tiên khoản chi của tháng đang chọn, so sánh với 
 
 ## Cập nhật Android
 
-App tự kiểm tra bản phát hành công khai mới nhất của [expense-manager-mobile](https://github.com/trankien27/expense-manager-mobile/releases) khi mở app. Mục **Khác → Cập nhật** hiển thị phiên bản đang cài, kết quả kiểm tra và nút kiểm tra lại. Nếu có bản mới kèm file `.apk`, nút tải sẽ mở trình duyệt để tải APK từ GitHub. Việc cài đặt vẫn do Android xác nhận.
+App tự kiểm tra bản phát hành công khai mới nhất của [expense-manager-mobile](https://github.com/trankien27/expense-manager-mobile/releases) khi mở app. Mục **Khác → Cập nhật** hiển thị phiên bản đang cài và nút **Cập nhật** khi có bản mới. App tải APK ngay trong app, hiển thị tiến độ rồi mở trình cài Android. Lần đầu có thể phải cho phép cài từ nguồn này. Người dùng xác nhận cài và nhấn **Mở** sau khi hoàn tất; Android không cho app thường tự cài im lặng hoặc bảo đảm tự mở lại.
 
 Để phát hành bản mới:
 
@@ -36,6 +36,16 @@ App tự kiểm tra bản phát hành công khai mới nhất của [expense-man
 3. Tạo GitHub Release công khai với tag `vX.Y.Z` trùng `expo.version`, ví dụ `v1.0.2`, rồi đính kèm file APK vào release.
 
 GitHub API `releases/latest` bỏ qua bản nháp và prerelease. Khi chưa có release, app hiển thị “Chưa có bản phát hành trên GitHub”.
+
+## Xem demo giao diện mobile trên web
+
+```powershell
+$env:EXPO_PUBLIC_DEMO='1'
+npx expo export --platform web
+python -m http.server 8765 --bind 127.0.0.1 --directory dist
+```
+
+Mở `http://127.0.0.1:8765` trên máy phát triển. Demo dùng dữ liệu mẫu và không cho ghi; không đặt `EXPO_PUBLIC_DEMO` khi build APK thật. Header trên các màn đặt ô chọn Quỹ gọn cùng hàng với tiêu đề. Chữ nội dung dùng độ đậm nhẹ hơn, chỉ nhấn mạnh tiêu đề và số tiền chính.
 
 Để nhận lời mời, đăng nhập bằng đúng tên được mời. Mở **Chọn quỹ → Nhập liên kết mời** rồi dán liên kết do chủ quỹ chia sẻ.
 

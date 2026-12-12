@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator, AppState, Linking, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
@@ -16,6 +16,7 @@ import { Action, Card, colors, Empty, ErrorNote, Field, Icon, IconButton, Option
 import type { IconName } from './src/ui';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
+import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
 const tabs: ReadonlyArray<{ id: Tab | 'entry'; label: string; icon: IconName }> = [
@@ -103,13 +104,12 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
     {tab === 'history' && <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />}
     {tab === 'overview' && <View style={styles.greeting}><Text style={styles.greetingSmall}>Xin chào,</Text>
       <Text numberOfLines={1} style={styles.greetingName}>{profile.displayName}</Text></View>}
-    {(tab === 'accounts' || tab === 'report') && <Text style={[styles.featuredTitle, tab === 'report' && styles.reportHeaderTitle]}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
-    <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured, tab === 'report' && styles.reportFundPicker]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+    {(tab === 'accounts' || tab === 'report') && <Text numberOfLines={1} style={styles.featuredTitle}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
+    <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
       onPress={() => setPanel({ type: 'funds' })}>
-      <View style={[styles.brandIcon, featured && styles.brandIconFeatured]}><Icon name="wallet-outline" size={19} color={featured ? colors.white : colors.green} /></View>
-      <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund?.name ?? 'Chi tiêu gia đình'}</Text>
-        <Text style={[styles.subtitle, featured && styles.subOnBlue]}>{fund ? roleLabel[fund.role] : `@${profile.username}`}</Text></View>
-      <Icon name="chevron-down" size={15} color={featured ? colors.white : colors.green} />
+      <View style={[styles.brandIcon, featured && styles.brandIconFeatured]}><Icon name="wallet-outline" size={16} color={featured ? colors.white : colors.green} /></View>
+      <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund?.name ?? 'Chi tiêu gia đình'}</Text></View>
+      <Icon name="chevron-down" size={13} color={featured ? colors.white : colors.green} />
     </Pressable>
     {tab === 'settings' && <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />}
   </View>;
@@ -303,6 +303,8 @@ function UpdateCard({ result, pending, error, check }: {
   result?: UpdateCheck; pending: boolean; error: string; check: () => void;
 }) {
   const [openError, setOpenError] = useState('');
+  const install = useSyncExternalStore(subscribeInstall, getInstallState, getInstallState);
+  const activeInstall = install.version === result?.latestVersion ? install : null;
   const version = result?.installedVersion ?? Application.nativeApplicationVersion ?? '—';
   const detail = result?.status === 'update' ? `Có bản ${result.latestVersion} mới hơn bản đang cài.`
     : result?.status === 'current' ? 'Bạn đang dùng phiên bản mới nhất.'
@@ -319,8 +321,20 @@ function UpdateCard({ result, pending, error, check }: {
     <View style={{ flex: 1 }}><SectionTitle>Cập nhật</SectionTitle><Text style={styles.subtitle}>Bản đang cài: {version}</Text></View>
     {result?.status === 'update' && <View style={styles.newBadge}><Text style={styles.newBadgeText}>Mới</Text></View>}</View>
     <Text style={styles.updateDetail}>{detail}</Text>
-    <ErrorNote error={error || openError} />
-    {result?.apkUrl && result.status === 'update' && <Action label={`Tải bản ${result.latestVersion}`} icon="download-outline" onPress={() => open(result.apkUrl!)} />}
+    <ErrorNote error={error || openError || activeInstall?.error} />
+    {result?.apkUrl && result.status === 'update' && <>
+      <Text style={styles.subtitle}>App tải APK rồi mở trình cài đặt Android. Xác nhận Cài đặt và nhấn Mở khi hoàn tất.</Text>
+      {activeInstall?.phase === 'downloading' && <View style={styles.updateProgressTrack}>
+        <View style={[styles.updateProgressFill, { width: `${activeInstall.percent ?? 3}%` }]} /></View>}
+      {activeInstall?.phase === 'downloading' && <Text style={styles.subtitle}>Đang tải {activeInstall.percent === null ? 'APK…' : `${activeInstall.percent}%`}</Text>}
+      {activeInstall?.phase === 'opening' && <Text style={styles.subtitle}>Đang mở trình cài đặt…</Text>}
+      {activeInstall?.phase === 'ready'
+        ? <Action label="Mở cài đặt APK" icon="open-outline" onPress={() => void openInstaller()} />
+        : <Action label="Cập nhật" icon="download-outline" loading={activeInstall?.phase === 'downloading' || activeInstall?.phase === 'opening'}
+          onPress={() => void downloadAndInstall(result)} />}
+      {activeInstall?.phase === 'ready' && activeInstall.error && <Action label="Cho phép cài APK" tone="light" icon="settings-outline"
+        onPress={() => void openInstallPermissionSettings().catch(cause => setOpenError(message(cause)))} />}
+    </>}
     {result?.status === 'no-apk' && result.releaseUrl && <Action label="Xem bản phát hành" tone="light" icon="open-outline" onPress={() => open(result.releaseUrl!)} />}
     <Action label={pending ? 'Đang kiểm tra…' : 'Kiểm tra lại'} tone="light" icon="refresh-outline" loading={pending} onPress={check} />
   </Card>;
@@ -401,21 +415,20 @@ function ConfirmAction({ title, detail, action, close, saved }: {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.paper },
   shell: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  header: { paddingVertical: 12, paddingHorizontal: 20, backgroundColor: colors.paper,
+  header: { paddingVertical: 8, paddingHorizontal: 16, backgroundColor: colors.paper,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  headerFeatured: { backgroundColor: colors.deep, flexWrap: 'wrap', paddingTop: 21, paddingBottom: 20 },
-  greeting: { width: '100%', marginBottom: 12 },
-  greetingSmall: { color: '#dce8ff', fontSize: 14 },
-  greetingName: { color: colors.white, fontSize: 23, fontWeight: '800' },
-  featuredTitle: { width: '100%', color: colors.white, fontSize: 23, fontWeight: '800', marginBottom: 10 },
-  reportHeaderTitle: { width: 'auto', flex: 1, marginBottom: 0 },
-  fundPicker: { flex: 1, flexDirection: 'row', gap: 9, alignItems: 'center', minHeight: 44 },
-  fundPickerFeatured: { backgroundColor: '#ffffff20', borderRadius: 17, paddingHorizontal: 10, paddingVertical: 7 },
-  reportFundPicker: { flex: 0, maxWidth: '58%', minWidth: 140 },
-  brandIcon: { width: 37, height: 37, borderRadius: 12, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  headerFeatured: { backgroundColor: colors.deep, paddingTop: 14, paddingBottom: 14 },
+  greeting: { flex: 1, minWidth: 0 },
+  greetingSmall: { color: '#dce8ff', fontSize: 11 },
+  greetingName: { color: colors.white, fontSize: 17, fontWeight: '700' },
+  featuredTitle: { flex: 1, minWidth: 0, color: colors.white, fontSize: 18, fontWeight: '700' },
+  fundPicker: { flexShrink: 1, maxWidth: '54%', flexDirection: 'row', gap: 5, alignItems: 'center',
+    minHeight: 36, paddingHorizontal: 7, backgroundColor: colors.light, borderRadius: 12 },
+  fundPickerFeatured: { backgroundColor: '#ffffff20' },
+  brandIcon: { width: 27, height: 27, borderRadius: 9, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   brandIconFeatured: { backgroundColor: '#ffffff29' },
-  headingText: { flexShrink: 1, gap: 2 },
-  fundName: { fontSize: 15, fontWeight: '800', color: colors.ink },
+  headingText: { flexShrink: 1 },
+  fundName: { fontSize: 12, fontWeight: '600', color: colors.ink },
   textOnBlue: { color: colors.white },
   subOnBlue: { color: '#dce8ff' },
   subtitle: { color: colors.muted, fontSize: 13 },
@@ -429,12 +442,14 @@ const styles = StyleSheet.create({
   profileName: { color: colors.ink, fontSize: 20, fontWeight: '800' },
   quickLinks: { flexDirection: 'row', gap: 8 },
   quickLink: { flex: 1, minHeight: 80, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 15, backgroundColor: colors.light },
-  quickLabel: { color: colors.ink, fontSize: 12, fontWeight: '700' },
+  quickLabel: { color: colors.ink, fontSize: 12, fontWeight: '500' },
   updateTitle: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   updateIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   updateDetail: { color: colors.ink, fontSize: 14, lineHeight: 20 },
+  updateProgressTrack: { height: 7, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.light },
+  updateProgressFill: { height: 7, backgroundColor: colors.green },
   newBadge: { backgroundColor: '#e5f7f0', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 4 },
-  newBadgeText: { color: '#27856b', fontSize: 11, fontWeight: '800' },
+  newBadgeText: { color: '#27856b', fontSize: 11, fontWeight: '600' },
   nav: { flexDirection: 'row', backgroundColor: colors.green, marginHorizontal: 15, marginBottom: 7, paddingHorizontal: 5,
     paddingTop: 5, paddingBottom: 5, borderRadius: 28, gap: 2 },
   navItem: { flex: 1, minHeight: 55, alignItems: 'center', justifyContent: 'center', borderRadius: 22, gap: 2 },
@@ -442,5 +457,5 @@ const styles = StyleSheet.create({
   navRecordIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   updateDot: { position: 'absolute', top: 6, right: 18, width: 7, height: 7, borderRadius: 4, backgroundColor: '#ffca53' },
   navActive: { backgroundColor: '#ffffff20' },
-  navLabel: { fontSize: 10, fontWeight: '700', color: colors.white },
+  navLabel: { fontSize: 10, fontWeight: '500', color: colors.white },
 });
