@@ -47,6 +47,8 @@ python -m http.server 8765 --bind 127.0.0.1 --directory dist
 
 Mở `http://127.0.0.1:8765` trên máy phát triển. Demo dùng dữ liệu mẫu và không cho ghi; không đặt `EXPO_PUBLIC_DEMO` khi build APK thật. Header trên các màn đặt ô chọn Quỹ gọn cùng hàng với tiêu đề. Chữ nội dung dùng độ đậm nhẹ hơn, chỉ nhấn mạnh tiêu đề và số tiền chính.
 
+Quy chuẩn khoảng cách, cỡ chữ, vùng chạm, màu và trạng thái điều khiển được ghi tại [docs/design-system.md](docs/design-system.md).
+
 Để nhận lời mời, đăng nhập bằng đúng tên được mời. Mở **Chọn quỹ → Nhập liên kết mời** rồi dán liên kết do chủ quỹ chia sẻ.
 
 ## Kiểm tra và build

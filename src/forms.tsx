@@ -162,7 +162,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                 : <View style={formStyles.categoryIcon}><Icon name="add" size={23} color={colors.muted} /></View>}
               <Text style={formStyles.categoryPrompt} numberOfLines={1}>
                 {availableCategories.find(row => row.id === category)?.name ?? 'Chọn hạng mục'}</Text></View>
-              <Pressable accessibilityRole="button" onPress={() => setShowAllCategories(!showAllCategories)}>
+              <Pressable accessibilityRole="button" onPress={() => setShowAllCategories(!showAllCategories)} style={formStyles.textButton}>
                 <Text style={formStyles.showAll}>{showAllCategories ? 'Thu gọn' : 'Tất cả  ›'}</Text></Pressable></View>
             <View style={formStyles.categoryDivider} />
             <Text style={formStyles.frequentTitle}>{showAllCategories ? 'Tất cả danh mục' : 'Mục hay dùng  ⌃'}</Text>
@@ -222,55 +222,56 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
 const formStyles = StyleSheet.create({
   entryPage: { flex: 1, backgroundColor: '#eaf0ff' },
   entryHeader: { minHeight: 62, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#cedcff' },
-  headerSide: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
-  kindDropdown: { flex: 1, maxWidth: 270, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
-    borderColor: colors.green, borderWidth: 1.5, borderRadius: 12, backgroundColor: colors.white },
-  kindDropdownText: { color: colors.green, fontSize: 18, fontWeight: '600' },
+  headerSide: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  kindDropdown: { flex: 1, maxWidth: 270, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    borderColor: colors.green, borderWidth: 1, borderRadius: 12, backgroundColor: colors.white },
+  kindDropdownText: { color: colors.green, fontSize: 18, fontWeight: '500' },
   kindMenu: { marginHorizontal: 64, backgroundColor: colors.white, borderRadius: 13, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, zIndex: 2 },
-  kindMenuItem: { minHeight: 45, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  kindMenuItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   kindMenuText: { color: colors.ink, fontSize: 16, fontWeight: '500' },
   entryBody: { flex: 1 },
-  entryScroll: { padding: 12, paddingBottom: 20, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  kindSwitch: { flexDirection: 'row', gap: 7, padding: 5, borderRadius: 17, backgroundColor: colors.light },
-  kindOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 43, borderRadius: 13 },
+  entryScroll: { padding: 16, paddingBottom: 24, gap: 8, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  kindSwitch: { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 16, backgroundColor: colors.light },
+  kindOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12 },
   kindSelected: { backgroundColor: colors.white },
   kindText: { color: colors.muted, fontSize: 13, fontWeight: '500' },
   kindTextSelected: { color: colors.green },
   amountCard: { backgroundColor: colors.white, borderRadius: 15, alignItems: 'center', justifyContent: 'center', minHeight: 82, padding: 8, gap: 2 },
   amountLabel: { color: colors.muted, fontSize: 13 },
-  amountDisplay: { color: '#de6973', fontSize: 27, fontWeight: '700' },
+  amountDisplay: { color: colors.danger, fontSize: 28, fontWeight: '700' },
   amountLine: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
-  amountInput: { color: colors.ink, fontSize: 34, fontWeight: '700', textAlign: 'right', padding: 0 },
+  amountInput: { color: colors.ink, fontSize: 32, fontWeight: '500', textAlign: 'right', padding: 0 },
   amountUnit: { color: colors.green, fontSize: 26, fontWeight: '700' },
   amountHint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
   categoryCard: { backgroundColor: colors.white, borderRadius: 15, padding: 11, gap: 8 },
   categoryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  textButton: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   categoryPrompt: { color: colors.muted, fontSize: 14, flexShrink: 1 },
   categoryDivider: { height: 1, backgroundColor: '#edf0f5' },
-  frequentTitle: { color: colors.muted, fontSize: 16, fontWeight: '600' },
+  frequentTitle: { color: colors.muted, fontSize: 16, fontWeight: '500' },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { color: colors.ink, fontSize: 17, fontWeight: '700' },
   showAll: { color: colors.green, fontSize: 13, fontWeight: '500' },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 5 },
   categoryItem: { width: '25%', minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 3 },
-  categoryIconWrap: { borderRadius: 11, padding: 2, borderWidth: 1.5, borderColor: 'transparent' },
+  categoryIconWrap: { borderRadius: 12, padding: 2, borderWidth: 1, borderColor: 'transparent' },
   favoriteStar: { position: 'absolute', top: 0, right: -6 },
   categorySelected: { borderColor: colors.green, backgroundColor: colors.light },
   categoryIcon: { width: 35, height: 35, borderRadius: 10, backgroundColor: '#f0f2f6', alignItems: 'center', justifyContent: 'center' },
   categoryName: { color: colors.ink, fontSize: 11, fontWeight: '500', textAlign: 'center' },
   detailCard: { backgroundColor: colors.white, borderRadius: 15, padding: 12, gap: 9 },
-  fundRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fundName: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  fundRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fundName: { color: colors.ink, fontSize: 16, fontWeight: '500' },
   noteBar: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
     backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.border },
-  noteInput: { flex: 1, minHeight: 44, fontSize: 14, color: colors.ink, paddingVertical: 7 },
+  noteInput: { flex: 1, minHeight: 48, fontSize: 14, lineHeight: 20, color: colors.ink, paddingVertical: 8 },
   keypad: { backgroundColor: '#f4f5f7', borderTopWidth: 1, borderTopColor: '#d8dce3' },
   keypadGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  key: { width: '25%', height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 0.5, borderColor: '#d5d8dd', backgroundColor: colors.white },
+  key: { width: '25%', minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 0.5, borderColor: '#d5d8dd', backgroundColor: colors.white },
   keyText: { color: '#1e2229', fontSize: 22, fontWeight: '400' },
   doneKey: { backgroundColor: '#54ace6' },
-  doneKeyText: { color: colors.white, fontSize: 18, fontWeight: '600' },
-  suggestion: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  doneKeyText: { color: colors.white, fontSize: 18, fontWeight: '500' },
+  suggestion: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
   suggestionText: { color: colors.green, fontSize: 12, flex: 1 },
   presetSection: { backgroundColor: colors.white, borderRadius: 19, padding: 15, gap: 12 },
   presetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -325,7 +326,7 @@ export function ResourceForm({ fund, item, categories = [], close, saved }: {
     {item.type === 'category' && !row && <Options label="Loại" value={kind} onChange={value => { setKind(value); setShowAllPresets(false); }} options={categoriesByKind} />}
     {item.type === 'category' && !row && presets.length > 0 && <View style={formStyles.presetSection}>
       <View style={formStyles.presetHeader}><Text style={formStyles.sectionTitle}>Chọn nhanh danh mục</Text>
-        {presets.length > 6 && <Pressable accessibilityRole="button" onPress={() => setShowAllPresets(!showAllPresets)}>
+        {presets.length > 6 && <Pressable accessibilityRole="button" onPress={() => setShowAllPresets(!showAllPresets)} style={formStyles.textButton}>
           <Text style={formStyles.showAll}>{showAllPresets ? 'Thu gọn' : 'Tất cả ›'}</Text></Pressable>}</View>
       <View style={formStyles.presetGrid}>{presets.slice(0, showAllPresets ? undefined : 6).map(preset =>
         <Pressable key={preset.name} accessibilityRole="button" accessibilityLabel={`Chọn ${preset.name}`}
