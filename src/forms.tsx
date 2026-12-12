@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import { api } from './api';
@@ -135,13 +135,13 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
     <SafeAreaView style={formStyles.entryPage}>
       <View style={formStyles.entryHeader}>
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={close} style={formStyles.headerSide}>
-          <Icon name="close" size={27} color={colors.ink} /></Pressable>
+          <Icon name="close" size={23} color={colors.ink} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Chọn loại giao dịch" onPress={() => setKindPickerOpen(!kindPickerOpen)}
           style={formStyles.kindDropdown}><Text style={formStyles.kindDropdownText}>{kindLabel[kind]}</Text>
-          <Icon name={kindPickerOpen ? 'chevron-up' : 'chevron-down'} size={20} /></Pressable>
+          <Icon name={kindPickerOpen ? 'chevron-up' : 'chevron-down'} size={17} /></Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'}
           disabled={busy} onPress={() => void save()} style={formStyles.headerSide}>
-          <Icon name="checkmark" size={32} color={colors.ink} /></Pressable>
+          <Icon name="checkmark" size={27} color={colors.ink} /></Pressable>
       </View>
       {kindPickerOpen && <View style={formStyles.kindMenu}>{kinds.map(item => <Pressable key={item.value}
         accessibilityRole="button" accessibilityState={{ selected: item.value === kind }}
@@ -158,8 +158,8 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           {kind !== 'transfer' && <View style={formStyles.categoryCard}>
             <View style={formStyles.categoryTop}><View style={formStyles.categoryPreview}>
               {category ? <CategoryIcon name={availableCategories.find(row => row.id === category)?.name ?? ''}
-                kind={kind === 'income' ? 'income' : 'expense'} size={40} />
-                : <View style={formStyles.categoryIcon}><Icon name="add" size={28} color={colors.muted} /></View>}
+                kind={kind === 'income' ? 'income' : 'expense'} size={35} />
+                : <View style={formStyles.categoryIcon}><Icon name="add" size={23} color={colors.muted} /></View>}
               <Text style={formStyles.categoryPrompt} numberOfLines={1}>
                 {availableCategories.find(row => row.id === category)?.name ?? 'Chọn hạng mục'}</Text></View>
               <Pressable accessibilityRole="button" onPress={() => setShowAllCategories(!showAllCategories)}>
@@ -171,7 +171,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                 <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: category === row.id }}
                   onPress={() => chooseCategory(row.id)} style={formStyles.categoryItem}>
                   <View style={[formStyles.categoryIconWrap, category === row.id && formStyles.categorySelected]}>
-                    <CategoryIcon name={row.name} kind={kind === 'income' ? 'income' : 'expense'} size={45} />
+                    <CategoryIcon name={row.name} kind={kind === 'income' ? 'income' : 'expense'} size={35} />
                     {(usage.get(row.id) ?? 0) > 0 && <View style={formStyles.favoriteStar}><Icon name="star" size={13} color={colors.green} /></View>}
                   </View>
                   <Text numberOfLines={1} style={[formStyles.categoryName, category === row.id && { color: colors.green }]}>{row.name}</Text>
@@ -182,7 +182,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
             </Pressable>}
           </View>}
           <View style={formStyles.detailCard}>
-            <View style={formStyles.fundRow}><Icon name="wallet-outline" size={23} />
+            <View style={formStyles.fundRow}><Icon name="wallet-outline" size={19} />
               <Text style={formStyles.fundName}>{fund.name}</Text></View>
             <Options label={kind === 'transfer' ? 'Nguồn chuyển' : 'Nguồn tiền'} value={account}
               options={sourceChoices(previous?.accountId)} onChange={value => {
@@ -192,14 +192,18 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
               options={sourceChoices(previous?.targetAccountId).filter(row => row.value !== account)} />
               {active.length < 2 && !previous && <Text style={{ color: colors.muted }}>Chuyển tiền cần hai nguồn tiền trong cùng quỹ.</Text>}</>}
             <DateField label="Ngày giao dịch" value={date} onChange={setDate} />
-            <Field label="Diễn giải" value={note} onChangeText={value => {
-              setNote(value); setSuggested(null); setAutoFilled(false);
-              if (!manualCategory.current) setCategory('');
-            }} onFocus={() => setKeypadOpen(false)} placeholder="Ví dụ Cà phê sáng" maxLength={250} />
           </View>
           <ErrorNote error={error} />
           <Action label={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'} icon="checkmark" loading={busy} onPress={() => void save()} />
         </ScrollView>
+        <View style={formStyles.noteBar}>
+          <Icon name="document-text-outline" size={20} color={colors.muted} />
+          <TextInput accessibilityLabel="Diễn giải" value={note} onChangeText={value => {
+            setNote(value); setSuggested(null); setAutoFilled(false);
+            if (!manualCategory.current) setCategory('');
+          }} onFocus={() => setKeypadOpen(false)} placeholder="Diễn giải · ví dụ Cà phê sáng"
+            placeholderTextColor={colors.muted} maxLength={250} style={formStyles.noteInput} />
+        </View>
         {keypadOpen && <View style={formStyles.keypad}>
           <View style={formStyles.keypadGrid}>{[
             'AC', '÷', '×', 'backspace', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '000', '00', 'done',
@@ -217,50 +221,53 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
 
 const formStyles = StyleSheet.create({
   entryPage: { flex: 1, backgroundColor: '#eaf0ff' },
-  entryHeader: { minHeight: 78, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#cedcff' },
-  headerSide: { width: 52, height: 54, alignItems: 'center', justifyContent: 'center' },
-  kindDropdown: { flex: 1, maxWidth: 270, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+  entryHeader: { minHeight: 62, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#cedcff' },
+  headerSide: { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
+  kindDropdown: { flex: 1, maxWidth: 270, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
     borderColor: colors.green, borderWidth: 1.5, borderRadius: 12, backgroundColor: colors.white },
-  kindDropdownText: { color: colors.green, fontSize: 22, fontWeight: '800' },
+  kindDropdownText: { color: colors.green, fontSize: 18, fontWeight: '800' },
   kindMenu: { marginHorizontal: 64, backgroundColor: colors.white, borderRadius: 13, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, zIndex: 2 },
   kindMenuItem: { minHeight: 45, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   kindMenuText: { color: colors.ink, fontSize: 16, fontWeight: '700' },
   entryBody: { flex: 1 },
-  entryScroll: { padding: 16, paddingBottom: 30, gap: 14, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  entryScroll: { padding: 12, paddingBottom: 20, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
   kindSwitch: { flexDirection: 'row', gap: 7, padding: 5, borderRadius: 17, backgroundColor: colors.light },
   kindOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 43, borderRadius: 13 },
   kindSelected: { backgroundColor: colors.white },
   kindText: { color: colors.muted, fontSize: 13, fontWeight: '700' },
   kindTextSelected: { color: colors.green },
-  amountCard: { backgroundColor: colors.white, borderRadius: 17, alignItems: 'center', justifyContent: 'center', minHeight: 110, padding: 12, gap: 5 },
-  amountLabel: { color: colors.muted, fontSize: 15 },
-  amountDisplay: { color: '#de6973', fontSize: 32, fontWeight: '800' },
+  amountCard: { backgroundColor: colors.white, borderRadius: 15, alignItems: 'center', justifyContent: 'center', minHeight: 82, padding: 8, gap: 2 },
+  amountLabel: { color: colors.muted, fontSize: 13 },
+  amountDisplay: { color: '#de6973', fontSize: 27, fontWeight: '800' },
   amountLine: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
   amountInput: { color: colors.ink, fontSize: 34, fontWeight: '800', textAlign: 'right', padding: 0 },
   amountUnit: { color: colors.green, fontSize: 26, fontWeight: '800' },
   amountHint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
-  categoryCard: { backgroundColor: colors.white, borderRadius: 17, padding: 15, gap: 13 },
+  categoryCard: { backgroundColor: colors.white, borderRadius: 15, padding: 11, gap: 8 },
   categoryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  categoryPrompt: { color: colors.muted, fontSize: 17, flexShrink: 1 },
+  categoryPrompt: { color: colors.muted, fontSize: 14, flexShrink: 1 },
   categoryDivider: { height: 1, backgroundColor: '#edf0f5' },
-  frequentTitle: { color: colors.muted, fontSize: 20, fontWeight: '600' },
+  frequentTitle: { color: colors.muted, fontSize: 16, fontWeight: '600' },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' },
-  showAll: { color: colors.green, fontSize: 16, fontWeight: '700' },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 15 },
-  categoryItem: { width: '25%', minHeight: 84, alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 3 },
-  categoryIconWrap: { borderRadius: 13, padding: 3, borderWidth: 1.5, borderColor: 'transparent' },
+  showAll: { color: colors.green, fontSize: 13, fontWeight: '700' },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 5 },
+  categoryItem: { width: '25%', minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 3 },
+  categoryIconWrap: { borderRadius: 11, padding: 2, borderWidth: 1.5, borderColor: 'transparent' },
   favoriteStar: { position: 'absolute', top: 0, right: -6 },
   categorySelected: { borderColor: colors.green, backgroundColor: colors.light },
-  categoryIcon: { width: 40, height: 40, borderRadius: 11, backgroundColor: '#f0f2f6', alignItems: 'center', justifyContent: 'center' },
-  categoryName: { color: colors.ink, fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  detailCard: { backgroundColor: colors.white, borderRadius: 17, padding: 16, gap: 14 },
-  fundRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  fundName: { color: colors.ink, fontSize: 19, fontWeight: '700' },
+  categoryIcon: { width: 35, height: 35, borderRadius: 10, backgroundColor: '#f0f2f6', alignItems: 'center', justifyContent: 'center' },
+  categoryName: { color: colors.ink, fontSize: 11, fontWeight: '600', textAlign: 'center' },
+  detailCard: { backgroundColor: colors.white, borderRadius: 15, padding: 12, gap: 9 },
+  fundRow: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fundName: { color: colors.ink, fontSize: 16, fontWeight: '700' },
+  noteBar: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.border },
+  noteInput: { flex: 1, minHeight: 44, fontSize: 14, color: colors.ink, paddingVertical: 7 },
   keypad: { backgroundColor: '#f4f5f7', borderTopWidth: 1, borderTopColor: '#d8dce3' },
   keypadGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-  key: { width: '25%', height: 49, alignItems: 'center', justifyContent: 'center', borderWidth: 0.5, borderColor: '#d5d8dd', backgroundColor: colors.white },
-  keyText: { color: '#1e2229', fontSize: 25, fontWeight: '400' },
+  key: { width: '25%', height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 0.5, borderColor: '#d5d8dd', backgroundColor: colors.white },
+  keyText: { color: '#1e2229', fontSize: 22, fontWeight: '400' },
   doneKey: { backgroundColor: '#54ace6' },
   doneKeyText: { color: colors.white, fontSize: 18, fontWeight: '700' },
   suggestion: { flexDirection: 'row', alignItems: 'center', gap: 7 },
