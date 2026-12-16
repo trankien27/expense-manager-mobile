@@ -60,4 +60,17 @@ export function shiftMonth(value: string, offset: number) {
   return date.toISOString().slice(0, 7);
 }
 
+export function shiftDay(value: string, offset: number) {
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+export function dayHeading(value: string) {
+  const now = today();
+  if (value === now) return `Hôm nay · ${shortDate(value)}`;
+  if (value === shiftDay(now, -1)) return `Hôm qua · ${shortDate(value)}`;
+  return shortDate(value);
+}
+
 export const message = (error: unknown) => error instanceof Error ? error.message : 'Có lỗi khi xử lý.';

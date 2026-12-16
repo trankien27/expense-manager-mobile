@@ -12,7 +12,7 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
 import { AccountsView, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
-import { Action, Card, colors, Empty, ErrorNote, Field, Icon, IconButton, Options, SectionTitle, Sheet } from './src/ui';
+import { Action, Card, cardShadow, colors, Empty, ErrorNote, Field, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
 import type { IconName } from './src/ui';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
@@ -93,25 +93,29 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   const [tab, setTab] = useState<Tab>('overview');
   const [panel, setPanel] = useState<ModalState | null>(null);
   const [error, setError] = useState('');
-  const fund = funds.data?.find(row => row.id === fundId) ?? funds.data?.[0];
+  const fund = funds.data?.find(row => row.id === fundId) ?? null;
   function select(id: string, next: Tab = 'overview') {
     setFundId(id);
     setTab(next);
     setPanel(null);
   }
-  const featured = tab === 'overview' || tab === 'accounts' || tab === 'report';
+  const featured = !fund || tab === 'overview' || tab === 'accounts' || tab === 'report';
   const header = <View style={[styles.header, featured && styles.headerFeatured]}>
-    {tab === 'history' && <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />}
-    {tab === 'overview' && <View style={styles.greeting}><Text style={styles.greetingSmall}>Xin chào,</Text>
+    {fund && tab === 'history' && <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />}
+    {(!fund || tab === 'overview') && <View style={styles.greeting}><Text style={styles.greetingSmall}>Xin chào,</Text>
       <Text numberOfLines={1} style={styles.greetingName}>{profile.displayName}</Text></View>}
-    {(tab === 'accounts' || tab === 'report') && <Text numberOfLines={1} style={styles.featuredTitle}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
-    <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+    {fund && (tab === 'accounts' || tab === 'report') && <Text numberOfLines={1} style={styles.featuredTitle}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
+    {fund ? <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
       onPress={() => setPanel({ type: 'funds' })}>
       <View style={[styles.brandIcon, featured && styles.brandIconFeatured]}><Icon name="wallet-outline" size={16} color={featured ? colors.white : colors.green} /></View>
-      <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund?.name ?? 'Chi tiêu gia đình'}</Text></View>
+      <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund.name}</Text></View>
       <Icon name="chevron-down" size={13} color={featured ? colors.white : colors.green} />
-    </Pressable>
-    {tab === 'settings' && <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />}
+    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất"
+      onPress={() => void onLogout().catch(cause => setError(message(cause)))}
+      style={({ pressed }) => [styles.logoutOnBlue, pressed && { opacity: 0.7 }]}>
+      <Icon name="log-out-outline" size={20} color={colors.white} />
+    </Pressable>}
+    {fund && tab === 'settings' && <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />}
   </View>;
 
   return <View style={styles.shell}>
@@ -121,9 +125,29 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       <FundWorkspace key={fund.id} fund={fund} profile={profile} tab={tab} changeTab={setTab} panel={panel} setPanel={setPanel}
         update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
         checkUpdate={() => void update.refetch()} /> :
-      <View style={styles.center}><Empty title="Chưa có quỹ" detail="Tạo quỹ riêng hoặc tham gia quỹ của người thân." />
-        <Action label="Tạo quỹ" icon="add" onPress={() => setPanel({ type: 'createFund' })} />
-        <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} /></View>}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
+        refreshControl={<RefreshControl refreshing={funds.isRefetching} onRefresh={() => void funds.refetch()} tintColor={colors.green} />}>
+        <View style={styles.fundSelectIntro}>
+          <Text accessibilityRole="header" style={styles.pageTitle}>Chọn quỹ để vào</Text>
+          <Text style={styles.subtitle}>Chọn một quỹ bên dưới để xem số dư, báo cáo và ghi chép thu chi.</Text>
+        </View>
+        {funds.data && funds.data.length > 0 ? <View style={styles.fundCards}>
+          {funds.data.map(row => <Pressable key={row.id} accessibilityRole="button" accessibilityLabel={`Vào quỹ ${row.name}`}
+            onPress={() => select(row.id)}
+            style={({ pressed }) => [styles.fundCard, pressed && { opacity: 0.78 }]}>
+            <View style={styles.fundCardIcon}><Icon name="wallet-outline" size={24} color={colors.green} /></View>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.fundCardName} numberOfLines={1}>{row.name}</Text>
+              <View style={styles.fundRoleBadge}><Text style={styles.fundRoleText}>{roleLabel[row.role]}</Text></View>
+            </View>
+            <Icon name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>)}
+        </View> : <Card><Empty title="Chưa có quỹ" detail="Tạo quỹ riêng hoặc tham gia quỹ của người thân." /></Card>}
+        <View style={styles.fundSelectActions}>
+          <Action label="Tạo quỹ mới" icon="add" tone={funds.data?.length ? 'light' : 'primary'} onPress={() => setPanel({ type: 'createFund' })} />
+          <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
+        </View>
+      </ScrollView>}
     {panel?.type === 'funds' && <Sheet title="Quỹ của bạn" close={() => setPanel(null)}>
       {funds.data?.map(row => <Action key={row.id} label={`${row.name} · ${roleLabel[row.role]}`} icon="wallet-outline"
         tone={row.id === fund?.id ? 'primary' : 'light'} onPress={() => select(row.id)} />)}
@@ -149,9 +173,20 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const root = `/funds/${fund.id}`;
   const [month, setMonth] = useState(today().slice(0, 7));
   const [kind, setKind] = useState('');
+  const [accountFilter, setAccountFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [toast, setToast] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const owner = fund.role === 'owner';
   const canRecord = fund.role !== 'viewer';
+  function notify(text: string) {
+    setToast(text);
+  }
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 2400);
+    return () => clearTimeout(timer);
+  }, [toast]);
   const accounts = useQuery({ queryKey: [root, 'accounts'], queryFn: () => api<Account[]>(root + '/accounts'),
     initialData: () => cached<Account[]>(root + '/accounts'), initialDataUpdatedAt: 0 });
   const categories = useQuery({ queryKey: [root, 'categories'], queryFn: () => api<Category[]>(root + '/categories'),
@@ -181,10 +216,12 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     initialData: () => cached<Recurring[]>(root + '/reports/recurring'), initialDataUpdatedAt: 0,
     enabled: tab === 'report' });
   const history = useInfiniteQuery({
-    queryKey: [root, 'history', month, kind], initialPageParam: '',
+    queryKey: [root, 'history', month, kind, accountFilter, categoryFilter], initialPageParam: '',
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ month });
       if (kind) query.set('kind', kind);
+      if (accountFilter) query.set('accountId', accountFilter);
+      if (categoryFilter) query.set('categoryId', categoryFilter);
       if (pageParam) query.set('cursor', pageParam);
       return api<TransactionPage>(`${root}/transactions?${query}`);
     },
@@ -192,6 +229,8 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     initialData: () => {
       const query = new URLSearchParams({ month });
       if (kind) query.set('kind', kind);
+      if (accountFilter) query.set('accountId', accountFilter);
+      if (categoryFilter) query.set('categoryId', categoryFilter);
       const page = cached<TransactionPage>(`${root}/transactions?${query}`);
       return page ? { pages: [page], pageParams: [''] } : undefined;
     }, initialDataUpdatedAt: 0,
@@ -207,7 +246,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const activeAccount = accountRows.some(row => !row.archivedAt);
   const close = () => setPanel(null);
   const invalidate = () => client.invalidateQueries({ queryKey: [root] });
-  const saved = () => { close(); void invalidate(); };
+  const saved = (feedback?: string) => { close(); void invalidate(); if (feedback) notify(feedback); };
   const error = accounts.error || categories.error || ((tab === 'overview' || tab === 'accounts' || tab === 'report') && summary.error) || (tab === 'overview' && recent.error) ||
     ((tab === 'overview' || tab === 'report') && monthly.error) || (tab === 'report' && recurring.error) ||
     (tab === 'history' && history.error) || (tab === 'settings' && owner && (members.error || invitations.error));
@@ -232,6 +271,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       {pending ? <Loading label="Đang tải dữ liệu…" /> : <>
         {tab === 'overview' && <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
           accounts={accountRows} categories={categoryRows} goHistory={() => changeTab('history')}
+          selectTransaction={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
           addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
           goAccounts={() => changeTab('accounts')} />}
         {tab === 'accounts' && <AccountsView summary={summary.data} fund={fund}
@@ -239,10 +279,21 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
           editAccount={owner ? row => setPanel({ type: 'resource', item: { type: 'account', row } }) : undefined}
           accounts={accountRows} />}
         {tab === 'history' && <>
-          <Options label="Loại giao dịch" value={kind} onChange={setKind} options={[
+          <Options label="Loại giao dịch" value={kind} onChange={value => { setKind(value); if (value === 'transfer') setCategoryFilter(''); }} options={[
             { value: '', label: 'Tất cả' }, { value: 'expense', label: 'Chi' }, { value: 'income', label: 'Thu' }, { value: 'transfer', label: 'Chuyển' },
           ]} />
-          <HistoryCard title="Lịch sử" rows={history.data?.pages.flatMap(page => page.items) ?? []}
+          {accountRows.length > 1 && <Options label="Nguồn tiền" value={accountFilter} onChange={setAccountFilter} options={[
+            { value: '', label: 'Tất cả nguồn' }, ...accountRows.filter(row => !row.archivedAt).map(row => ({ value: row.id, label: row.name })),
+          ]} />}
+          {Boolean(categoryFilter) && <View style={styles.activeFilter}>
+            <Text style={styles.activeFilterText}>
+              Danh mục: {categoryRows.find(row => row.id === categoryFilter)?.name ?? 'Đang lọc'}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Bỏ lọc danh mục" onPress={() => setCategoryFilter('')} style={styles.clearFilter}>
+              <Icon name="close-circle" size={18} color={colors.green} />
+            </Pressable>
+          </View>}
+          <HistoryCard title="Lịch sử" grouped rows={history.data?.pages.flatMap(page => page.items) ?? []}
             accounts={accountRows} categories={categoryRows}
             select={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
             end={history.hasNextPage && <Action label="Tải thêm" tone="light" loading={history.isFetchingNextPage}
@@ -253,6 +304,14 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
             { month, data: monthly.data }]}
           monthControl={<MonthControl month={month} change={setMonth} />}
           goAccounts={() => changeTab('accounts')}
+          selectMonth={setMonth}
+          selectCategory={id => {
+            if (!id) return;
+            setKind('expense');
+            setAccountFilter('');
+            setCategoryFilter(id);
+            changeTab('history');
+          }}
           reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />}
         {tab === 'settings' && <><Card><View style={styles.profileRow}><View style={styles.avatar}><Text style={styles.avatarText}>{profile.displayName.trim().charAt(0).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}><Text style={styles.profileName}>{profile.displayName}</Text><Text style={styles.subtitle}>@{profile.username} · {roleLabel[fund.role]}</Text></View></View>
@@ -283,20 +342,24 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       </Pressable>)}
     </View>
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
-      previous={panel.transaction} template={panel.template} close={close} saved={saved}
+      previous={panel.transaction} template={panel.template} close={close}
+      saved={() => saved(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
       categoryCreated={row => {
         client.setQueryData<Category[]>([root, 'categories'], existing =>
           existing ? (existing.some(item => item.id === row.id) ? existing : [...existing, row]) : [row]);
         void client.invalidateQueries({ queryKey: [root, 'categories'] });
+        notify(`Đã thêm danh mục "${row.name}"`);
       }} />}
-    {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows} close={close} saved={saved} />}
+    {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows} close={close}
+      saved={() => saved(panel.item.type === 'account' ? 'Đã lưu nguồn tiền' : 'Đã lưu danh mục')} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}
       share={async url => { await Share.share({ message: url }); }} />}
-    {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={saved} close={close}
+    {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={() => saved('Đã xóa giao dịch')} close={close}
       edit={() => setPanel({ type: 'entry', transaction: panel.row })} />}
-    {owner && panel?.type === 'member' && <MemberActions root={root} row={panel.row} close={close} saved={saved} />}
+    {owner && panel?.type === 'member' && <MemberActions root={root} row={panel.row} close={close} saved={() => saved('Đã cập nhật thành viên')} />}
     {owner && panel?.type === 'revokeInvite' && <ConfirmAction title="Thu hồi lời mời" detail={`Thu hồi lời mời của @${panel.row.username}?`}
-      action={() => api(`${root}/invitations/${panel.row.id}`, 'DELETE')} close={close} saved={saved} />}
+      action={() => api(`${root}/invitations/${panel.row.id}`, 'DELETE')} close={close} saved={() => saved('Đã thu hồi lời mời')} />}
+    <Toast message={toast} />
   </>;
 }
 
@@ -456,7 +519,22 @@ const styles = StyleSheet.create({
   newBadge: { backgroundColor: '#e5f7f0', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 4 },
   newBadgeText: { color: '#147a51', fontSize: 11, fontWeight: '500' },
   nav: { flexDirection: 'row', backgroundColor: colors.green, marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 4,
-    paddingTop: 8, paddingBottom: 8, borderRadius: 28, gap: 4 },
+    paddingTop: 8, paddingBottom: 8, borderRadius: 28, gap: 4, ...cardShadow },
+  activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
+    gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.light, borderWidth: 1, borderColor: colors.green },
+  activeFilterText: { fontSize: 13, fontWeight: '500', color: colors.deep },
+  clearFilter: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  logoutOnBlue: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff20' },
+  fundSelectBody: { padding: 16, paddingTop: 24, paddingBottom: 32, gap: 16 },
+  fundSelectIntro: { gap: 4 },
+  fundCards: { gap: 12 },
+  fundCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, minHeight: 76, borderRadius: 16,
+    backgroundColor: colors.white, ...cardShadow },
+  fundCardIcon: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  fundCardName: { fontSize: 17, fontWeight: '700', color: colors.ink },
+  fundRoleBadge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: colors.light },
+  fundRoleText: { fontSize: 12, fontWeight: '500', color: colors.deep },
+  fundSelectActions: { gap: 10, paddingTop: 4 },
   navItem: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 4 },
   navRecord: { gap: 0 },
   navRecordIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },

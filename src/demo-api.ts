@@ -65,7 +65,17 @@ export async function demoApi<T>(path: string, method: string): Promise<T> {
   else if (path.startsWith('/funds/demo-fund/reports/monthly?'))
     value = monthly(new URLSearchParams(path.split('?')[1]).get('month') ?? '2026-12');
   else if (path === '/funds/demo-fund/reports/recurring') value = recurring;
-  else if (path.startsWith('/funds/demo-fund/transactions')) value = history;
+  else if (path.startsWith('/funds/demo-fund/transactions')) {
+    const query = new URLSearchParams(path.includes('?') ? path.split('?')[1] : '');
+    const kind = query.get('kind');
+    const accountId = query.get('accountId');
+    const categoryId = query.get('categoryId');
+    value = {
+      items: history.items.filter(row =>
+        (!kind || row.kind === kind) && (!accountId || row.accountId === accountId) && (!categoryId || row.categoryId === categoryId)),
+      nextCursor: null,
+    };
+  }
   else if (path === '/funds/demo-fund/members' || path === '/funds/demo-fund/invitations') value = [];
   else throw new Error(`Bản demo chưa có dữ liệu cho ${path}.`);
   return value as T;

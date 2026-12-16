@@ -4,9 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import { api } from './api';
 import { CategoryIcon, categoryPresets } from './category-icons';
-import { accountLabel, formatMoney, kindLabel, message, parseAmount, today } from './domain';
+import { accountLabel, formatMoney, kindLabel, message, parseAmount, shiftDay, today } from './domain';
 import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction } from './domain';
-import { Action, colors, DateField, ErrorNote, Field, Icon, Options, Sheet } from './ui';
+import { radius, space } from './design';
+import { Action, cardShadow, colors, DateField, ErrorNote, Field, Icon, Options, Sheet } from './ui';
+
+const normalizeSearch = (value: string) =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').trim();
 
 const kinds = Object.entries(kindLabel).map(([value, label]) => ({ value, label }));
 const categoriesByKind = kinds.filter(option => option.value !== 'transfer');
@@ -29,6 +33,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   const [suggested, setSuggested] = useState<string | null>(null);
   const [autoFilled, setAutoFilled] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(Boolean(previous || template));
+  const [categorySearch, setCategorySearch] = useState('');
   const [kindPickerOpen, setKindPickerOpen] = useState(false);
   const [keypadOpen, setKeypadOpen] = useState(!previous);
   const [noteFocused, setNoteFocused] = useState(false);
@@ -48,6 +53,13 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
     usage.set(row.categoryId, (usage.get(row.categoryId) ?? 0) + 1);
   const availableCategories = categories.filter(row => row.kind === kind && (!row.archivedAt || row.id === previous?.categoryId))
     .sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0));
+  const searchKey = normalizeSearch(categorySearch);
+  const visibleCategories = showAllCategories
+    ? (searchKey ? availableCategories.filter(row => normalizeSearch(row.name).includes(searchKey)) : availableCategories)
+    : availableCategories.slice(0, collapsedLimit);
+  const amountColor = kind === 'income' ? colors.income : kind === 'transfer' ? colors.green : colors.danger;
+  const todayDate = today();
+  const yesterdayDate = shiftDay(todayDate, -1);
   const suggestion = availableCategories.find(row => row.id === suggested);
 
   useEffect(() => {
@@ -166,8 +178,9 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
       <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={formStyles.entryScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Pressable accessibilityRole="button" accessibilityLabel="Nhập số tiền" onPress={() => setKeypadOpen(true)}
-            style={formStyles.amountCard}><Text style={formStyles.amountLabel}>Số tiền</Text>
-            <Text style={formStyles.amountDisplay}>{vnd ? formatMoney(vnd) : '0 ₫'}</Text>
+            style={({ pressed }) => [formStyles.amountCard, pressed && formStyles.pressedSoft]}>
+            <Text style={formStyles.amountLabel}>Số tiền · {kindLabel[kind]}</Text>
+            <Text style={[formStyles.amountDisplay, { color: amountColor }]}>{vnd ? formatMoney(vnd) : '0 ₫'}</Text>
             {calculation && <Text style={formStyles.amountHint}>{formatMoney(calculation.left.toString())} {calculation.operation} …</Text>}
           </Pressable>
           {kind !== 'transfer' && <View style={formStyles.categoryCard}>
@@ -177,14 +190,24 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                 : <View style={formStyles.categoryIcon}><Icon name="add" size={23} color={colors.muted} /></View>}
               <Text style={formStyles.categoryPrompt} numberOfLines={1}>
                 {availableCategories.find(row => row.id === category)?.name ?? 'Chọn hạng mục'}</Text></View>
-              <Pressable accessibilityRole="button" onPress={() => setShowAllCategories(!showAllCategories)} style={formStyles.textButton}>
+              <Pressable accessibilityRole="button" onPress={() => { setShowAllCategories(!showAllCategories); setCategorySearch(''); }} style={formStyles.textButton}>
                 <Text style={formStyles.showAll}>{showAllCategories ? 'Thu gọn' : 'Tất cả  ›'}</Text></Pressable></View>
             <View style={formStyles.categoryDivider} />
-            <Text style={formStyles.frequentTitle}>{showAllCategories ? 'Tất cả danh mục' : 'Mục hay dùng  ⌃'}</Text>
+            <Text style={formStyles.frequentTitle}>{showAllCategories ? `Tất cả danh mục (${availableCategories.length})` : 'Mục hay dùng  ⌃'}</Text>
+            {showAllCategories && availableCategories.length > 8 && <View style={formStyles.searchBox}>
+              <Icon name="search-outline" size={18} color={colors.muted} />
+              <TextInput accessibilityLabel="Tìm danh mục" value={categorySearch} onChangeText={setCategorySearch}
+                onFocus={() => setKeypadOpen(false)} placeholder="Tìm nhanh danh mục…"
+                placeholderTextColor={colors.muted} style={formStyles.searchInput} />
+              {Boolean(categorySearch) && <Pressable accessibilityRole="button" accessibilityLabel="Xóa tìm kiếm"
+                onPress={() => setCategorySearch('')} style={formStyles.clearSearch}>
+                <Icon name="close-circle" size={18} color={colors.muted} /></Pressable>}
+            </View>}
             <View style={formStyles.categoryGrid}>
-              {availableCategories.slice(0, showAllCategories ? undefined : collapsedLimit).map(row =>
+              {visibleCategories.map(row =>
                 <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: category === row.id }}
-                  onPress={() => chooseCategory(row.id)} style={formStyles.categoryItem}>
+                  onPress={() => chooseCategory(row.id)}
+                  style={({ pressed }) => [formStyles.categoryItem, pressed && formStyles.pressedSoft]}>
                   <View style={[formStyles.categoryIconWrap, category === row.id && formStyles.categorySelected]}>
                     <CategoryIcon name={row.name} kind={kind === 'income' ? 'income' : 'expense'} size={35} />
                     {(usage.get(row.id) ?? 0) > 0 && <View style={formStyles.favoriteStar}><Icon name="star" size={13} color={colors.green} /></View>}
@@ -192,11 +215,14 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                   <Text numberOfLines={1} style={[formStyles.categoryName, category === row.id && { color: colors.green }]}>{row.name}</Text>
                 </Pressable>)}
               {owner && <Pressable accessibilityRole="button" accessibilityLabel="Thêm danh mục mới"
-                onPress={() => { setKeypadOpen(false); setAddingCategory(true); }} style={formStyles.categoryItem}>
+                onPress={() => { setKeypadOpen(false); setAddingCategory(true); }}
+                style={({ pressed }) => [formStyles.categoryItem, pressed && formStyles.pressedSoft]}>
                 <View style={formStyles.categoryAddIcon}><Icon name="add" size={22} color={colors.green} /></View>
                 <Text numberOfLines={1} style={[formStyles.categoryName, { color: colors.green }]}>Thêm mới</Text>
               </Pressable>}
             </View>
+            {showAllCategories && Boolean(searchKey) && visibleCategories.length === 0 &&
+              <Text style={formStyles.searchEmpty}>Không tìm thấy danh mục phù hợp.</Text>}
             {suggestion && <Pressable accessibilityRole="button" onPress={() => chooseCategory(suggestion.id)} style={formStyles.suggestion}>
               <Icon name="sparkles-outline" size={16} /><Text style={formStyles.suggestionText}>
                 {autoFilled ? `Đã điền theo lịch sử · ${suggestion.name}` : `Gợi ý theo lịch sử · ${suggestion.name}`}</Text>
@@ -221,6 +247,14 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
             {kind === 'transfer' && <><Options label="Nguồn nhận" value={target} onChange={setTarget}
               options={sourceChoices(previous?.targetAccountId).filter(row => row.value !== account)} />
               {active.length < 2 && !previous && <Text style={{ color: colors.muted }}>Chuyển tiền cần hai nguồn tiền trong cùng quỹ.</Text>}</>}
+            <View style={formStyles.quickDates}>
+              {[{ label: 'Hôm nay', value: todayDate }, { label: 'Hôm qua', value: yesterdayDate }].map(item =>
+                <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: date === item.value }}
+                  onPress={() => setDate(item.value)}
+                  style={({ pressed }) => [formStyles.quickDateChip, date === item.value && formStyles.quickDateChipActive, pressed && formStyles.pressedSoft]}>
+                  <Text style={[formStyles.quickDateText, date === item.value && formStyles.quickDateTextActive]}>{item.label}</Text>
+                </Pressable>)}
+            </View>
             <DateField label="Ngày giao dịch" value={date} onChange={setDate} />
           </View>
           <ErrorNote error={error} />
@@ -231,7 +265,8 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
             'AC', '÷', '×', 'backspace', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '000', '00', 'done',
           ].map(key => <Pressable key={key} accessibilityRole="button"
             accessibilityLabel={key === 'backspace' ? 'Xóa một số' : key === 'done' ? 'Xong' : key}
-            onPress={() => pressKey(key)} style={[formStyles.key, key === 'done' && formStyles.doneKey]}>
+            onPress={() => pressKey(key)}
+            style={({ pressed }) => [formStyles.key, key === 'done' && formStyles.doneKey, pressed && formStyles.keyPressed]}>
             <Text style={[formStyles.keyText, key === 'done' && formStyles.doneKeyText]}>
               {key === 'backspace' ? '⌫' : key === 'done' ? 'Xong' : key}</Text>
           </Pressable>)}</View>
@@ -314,38 +349,51 @@ const formStyles = StyleSheet.create({
   kindSelected: { backgroundColor: colors.white },
   kindText: { color: colors.muted, fontSize: 13, fontWeight: '500' },
   kindTextSelected: { color: colors.green },
-  amountCard: { backgroundColor: colors.white, borderRadius: 15, alignItems: 'center', justifyContent: 'center', minHeight: 82, padding: 8, gap: 2 },
+  amountCard: { backgroundColor: colors.white, borderRadius: radius.card, alignItems: 'center', justifyContent: 'center', minHeight: 84, padding: space.sm, gap: 2, ...cardShadow },
   amountLabel: { color: colors.muted, fontSize: 13 },
-  amountDisplay: { color: colors.danger, fontSize: 28, fontWeight: '700' },
+  amountDisplay: { color: colors.danger, fontSize: 30, fontWeight: '700', letterSpacing: -0.8 },
   amountLine: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
   amountInput: { color: colors.ink, fontSize: 32, fontWeight: '500', textAlign: 'right', padding: 0 },
   amountUnit: { color: colors.green, fontSize: 26, fontWeight: '700' },
   amountHint: { color: colors.muted, fontSize: 12, textAlign: 'center' },
-  categoryCard: { backgroundColor: colors.white, borderRadius: 15, padding: 11, gap: 8 },
+  categoryCard: { backgroundColor: colors.white, borderRadius: radius.card, padding: space.sm, gap: space.xs, ...cardShadow },
   categoryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   textButton: { minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  categoryPrompt: { color: colors.muted, fontSize: 14, flexShrink: 1 },
+  categoryPrompt: { color: colors.ink, fontSize: 15, fontWeight: '500', flexShrink: 1 },
   categoryDivider: { height: 1, backgroundColor: '#edf0f5' },
-  frequentTitle: { color: colors.muted, fontSize: 16, fontWeight: '500' },
+  frequentTitle: { color: colors.muted, fontSize: 14, fontWeight: '500' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.xs, backgroundColor: colors.paper,
+    borderRadius: radius.control, paddingHorizontal: space.sm, minHeight: 44 },
+  searchInput: { flex: 1, fontSize: 14, color: colors.ink, paddingVertical: 8 },
+  clearSearch: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  searchEmpty: { color: colors.muted, fontSize: 13, textAlign: 'center', paddingVertical: space.xs },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { color: colors.ink, fontSize: 17, fontWeight: '700' },
   showAll: { color: colors.green, fontSize: 13, fontWeight: '500' },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 5 },
-  categoryItem: { width: '25%', minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 3 },
-  categoryIconWrap: { borderRadius: 12, padding: 2, borderWidth: 1, borderColor: 'transparent' },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 6 },
+  categoryItem: { width: '25%', minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 3, borderRadius: radius.control },
+  categoryIconWrap: { borderRadius: radius.control, padding: 2, borderWidth: 1.5, borderColor: 'transparent' },
   favoriteStar: { position: 'absolute', top: 0, right: -6 },
   categorySelected: { borderColor: colors.green, backgroundColor: colors.light },
   categoryIcon: { width: 35, height: 35, borderRadius: 10, backgroundColor: '#f0f2f6', alignItems: 'center', justifyContent: 'center' },
-  categoryAddIcon: { width: 39, height: 39, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.green,
+  categoryAddIcon: { width: 39, height: 39, borderRadius: radius.control, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.green,
     backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   categoryName: { color: colors.ink, fontSize: 11, fontWeight: '500', textAlign: 'center' },
-  detailCard: { backgroundColor: colors.white, borderRadius: 15, padding: 12, gap: 9 },
-  fundRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  detailCard: { backgroundColor: colors.white, borderRadius: radius.card, padding: space.md, gap: space.sm, ...cardShadow },
+  quickDates: { flexDirection: 'row', gap: space.xs },
+  quickDateChip: { minHeight: 38, paddingHorizontal: space.sm, borderRadius: radius.chip, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  quickDateChipActive: { borderColor: colors.green, backgroundColor: colors.light },
+  quickDateText: { fontSize: 13, fontWeight: '500', color: colors.muted },
+  quickDateTextActive: { color: colors.deep },
+  fundRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fundName: { color: colors.ink, fontSize: 16, fontWeight: '500' },
   noteCard: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: colors.white, borderRadius: 15, borderWidth: 1, borderColor: 'transparent' },
+    backgroundColor: colors.white, borderRadius: radius.card, borderWidth: 1, borderColor: 'transparent', ...cardShadow },
   noteCardFocused: { borderColor: colors.green, borderWidth: 2 },
   noteInput: { flex: 1, minHeight: 48, fontSize: 14, lineHeight: 20, color: colors.ink, paddingVertical: 8 },
+  pressedSoft: { opacity: 0.72 },
+  keyPressed: { backgroundColor: colors.light },
   quickSheet: { flex: 1, backgroundColor: colors.paper },
   quickHeader: { minHeight: 56, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.paper },

@@ -13,7 +13,13 @@ import { minTouch, radius, space, typeSize } from './design';
 export const colors = {
   ink: '#19243c', muted: '#596579', paper: '#edf3ff', white: '#ffffff', green: '#245ddc',
   deep: '#143db7', light: '#e8f0ff', border: '#dce5f3', amber: '#b74724', danger: '#c23543',
+  income: '#16855a',
 };
+export const cardShadow = Platform.select({
+  ios: { shadowColor: '#143db7', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } },
+  android: { elevation: 2 },
+  default: { boxShadow: '0 2px 10px rgba(20, 61, 183, 0.06)' },
+}) ?? {};
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 export function Icon({ name, size = 20, color = colors.green }: { name: IconName; size?: number; color?: string }) {
   return <Ionicons name={name} size={size} color={color} />;
@@ -107,6 +113,14 @@ export function Empty({ title, detail, icon = 'wallet-outline' }: { title: strin
   </View>;
 }
 
+export function Toast({ message }: { message: string }) {
+  if (!message) return null;
+  return <View pointerEvents="none" style={styles.toastWrap}>
+    <View style={styles.toast}><Icon name="checkmark-circle" size={18} color="#7ef0bd" />
+      <Text style={styles.toastText}>{message}</Text></View>
+  </View>;
+}
+
 export function Sheet({ title, children, close, busy }: { title: string; children: ReactNode; close: () => void; busy?: boolean }) {
   return <Modal animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
     onRequestClose={() => { if (!busy) close(); }}>
@@ -143,7 +157,11 @@ export const styles = StyleSheet.create({
   chipSelectedText: { color: colors.deep, fontWeight: '500' },
   error: { flexDirection: 'row', gap: 7, alignItems: 'center', padding: 12, borderRadius: 13, backgroundColor: '#faeeee' },
   errorText: { flex: 1, color: colors.danger, fontSize: 13 },
-  card: { padding: space.md, backgroundColor: colors.white, borderRadius: radius.card, gap: space.md },
+  card: { padding: space.md, backgroundColor: colors.white, borderRadius: radius.card, gap: space.md, ...cardShadow },
+  toastWrap: { position: 'absolute', left: space.md, right: space.md, bottom: 96, alignItems: 'center', zIndex: 20 },
+  toast: { flexDirection: 'row', alignItems: 'center', gap: space.xs, backgroundColor: colors.ink,
+    paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, ...cardShadow },
+  toastText: { color: colors.white, fontSize: typeSize.body, fontWeight: '500' },
   sectionTitle: { fontSize: typeSize.title, lineHeight: 25, fontWeight: '700', color: colors.ink, letterSpacing: -0.5, flexShrink: 1 },
   empty: { alignItems: 'center', paddingVertical: 18, paddingHorizontal: 12, gap: 8 },
   emptyIcon: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.light },
