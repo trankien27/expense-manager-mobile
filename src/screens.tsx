@@ -151,6 +151,13 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
           ? `${accountName(row.accountId)} → ${accountName(row.targetAccountId)}`
           : `${category?.name ?? 'Không phân loại'} · ${accountName(row.accountId)}`}</Text>
         {!grouped && <Text style={styles.hint}>{shortDate(row.occurredOn)}</Text>}
+        {row.syncStatus && <View style={styles.syncTag}>
+          <Icon name={row.syncStatus === 'failed' ? 'alert-circle-outline' : 'cloud-upload-outline'} size={12}
+            color={row.syncStatus === 'failed' ? colors.danger : colors.green} />
+          <Text style={[styles.syncTagText, row.syncStatus === 'failed' && { color: colors.danger }]}>
+            {row.syncStatus === 'failed' ? 'Đồng bộ lỗi' : 'Chờ đồng bộ'}
+          </Text>
+        </View>}
       </View>
       <Text style={[styles.amount, { color: amountColor }]}>{direction}{formatMoney(row.amount)}</Text>
       {select && <Icon name="chevron-forward" size={14} color={colors.muted} />}
@@ -428,6 +435,8 @@ export const styles = StyleSheet.create({
   symbol: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light },
   rowBody: { flex: 1, gap: 3 },
   rowTitle: { fontSize: 14, fontWeight: '500', color: colors.ink, flexShrink: 1 },
+  syncTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
+  syncTagText: { fontSize: 11, fontWeight: '500', color: colors.green },
   hint: { fontSize: 12, lineHeight: 17, color: colors.muted },
   amount: { fontSize: 14, fontWeight: '500', color: colors.ink, textAlign: 'right', flexShrink: 1 },
   dayGroup: { gap: 2 },

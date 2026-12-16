@@ -11,7 +11,12 @@ import { formatMoney, message, roleLabel, shiftMonth, today } from './src/domain
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
+import { withPendingOverlay } from './src/local-data';
 import { AccountsView, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
+import {
+  deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
+  retryFailedMutations, subscribePending, triggerSync,
+} from './src/sync';
 import { Action, Card, cardShadow, colors, Empty, ErrorNote, Field, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
 import type { IconName } from './src/ui';
 import { checkForUpdates } from './src/updates';
@@ -35,13 +40,71 @@ type ModalState =
   | { type: 'member'; row: Member }
   | { type: 'revokeInvite'; row: Invitation };
 
+function syncLocalCacheForFund(client: QueryClient, fundId: string) {
+  const root = `/funds/${fundId}`;
+  const summaryData = cached<Summary>(root + '/summary');
+  if (summaryData) client.setQueryData([root, 'summary'], summaryData);
+  const recentData = cached<TransactionPage>(root + '/transactions');
+  if (recentData) client.setQueryData([root, 'recent'], recentData);
+
+  for (const query of client.getQueryCache().findAll({ queryKey: [root, 'monthly'] })) {
+    const month = query.queryKey[2];
+    if (typeof month !== 'string') continue;
+    const monthlyData = cached<Monthly>(`${root}/reports/monthly?month=${month}`);
+    if (monthlyData) client.setQueryData(query.queryKey, monthlyData);
+  }
+
+  for (const query of client.getQueryCache().findAll({ queryKey: [root, 'history'] })) {
+    const [, , month, kind, accountFilter, categoryFilter] = query.queryKey as [string, string, string, string, string, string];
+    const params = new URLSearchParams({ month });
+    if (kind) params.set('kind', kind);
+    if (accountFilter) params.set('accountId', accountFilter);
+    if (categoryFilter) params.set('categoryId', categoryFilter);
+    const firstPath = `${root}/transactions?${params}`;
+    const firstPage = cached<TransactionPage>(firstPath);
+    client.setQueryData<{ pages: TransactionPage[]; pageParams: string[] }>(query.queryKey, existing => {
+      if (!existing) return firstPage ? { pages: [firstPage], pageParams: [''] } : existing;
+      const pages = existing.pages.map((page, index) => {
+        if (index === 0) return firstPage ?? withPendingOverlay(firstPath, page);
+        const cursor = existing.pageParams[index];
+        const paged = new URLSearchParams(params);
+        if (cursor) paged.set('cursor', cursor);
+        return withPendingOverlay(`${root}/transactions?${paged}`, page);
+      });
+      return { ...existing, pages };
+    });
+  }
+}
+
 export default function App() {
   const [localReady, setLocalReady] = useState(false);
   useEffect(() => {
-    const sub = AppState.addEventListener('change', state => focusManager.setFocused(state === 'active'));
-    return () => sub.remove();
+    const sub = AppState.addEventListener('change', state => {
+      const active = state === 'active';
+      focusManager.setFocused(active);
+      if (active) void triggerSync();
+    });
+    const unsubscribeSync = onFundSynced(fundId => {
+      void queryClient.invalidateQueries({ queryKey: [`/funds/${fundId}`] });
+    });
+    const onOnline = () => { void triggerSync(); };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+    }
+    return () => {
+      sub.remove();
+      unsubscribeSync();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
+    };
   }, []);
-  useEffect(() => { void prepareOfflineData().catch(() => {}).finally(() => setLocalReady(true)); }, []);
+  useEffect(() => {
+    void prepareOfflineData().catch(() => {}).finally(() => {
+      setLocalReady(true);
+      void triggerSync();
+    });
+  }, []);
   return <SafeAreaProvider><QueryClientProvider client={queryClient}>
     <SafeAreaView style={styles.safe}><StatusBar style="dark" />{localReady ? <Session /> : <Loading label="Đang mở dữ liệu đã lưu…" />}</SafeAreaView>
   </QueryClientProvider></SafeAreaProvider>;
@@ -55,7 +118,7 @@ function Session() {
     queryFn: async () => {
       try {
         const current = await api<Profile>('/auth/me');
-        await enrollRefreshToken();
+        try { await enrollRefreshToken(); } catch { /* Offline startup may use cached profile before refresh enrollment. */ }
         return current;
       }
       catch (error) {
@@ -244,9 +307,18 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const accountRows = accounts.data ?? [];
   const categoryRows = categories.data ?? [];
   const activeAccount = accountRows.some(row => !row.archivedAt);
+  const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
+  const fundPending = pendingAll.filter(item => item.fundId === fund.id);
+  const syncingCount = fundPending.filter(item => item.status === 'syncing').length;
+  const waitingCount = fundPending.filter(item => item.status === 'pending').length;
+  const failedCount = fundPending.filter(item => item.status === 'failed').length;
+  useEffect(() => {
+    syncLocalCacheForFund(client, fund.id);
+  }, [client, fund.id, pendingAll]);
   const close = () => setPanel(null);
   const invalidate = () => client.invalidateQueries({ queryKey: [root] });
   const saved = (feedback?: string) => { close(); void invalidate(); if (feedback) notify(feedback); };
+  const savedLocal = (feedback?: string) => { close(); syncLocalCacheForFund(client, fund.id); if (feedback) notify(feedback); };
   const error = accounts.error || categories.error || ((tab === 'overview' || tab === 'accounts' || tab === 'report') && summary.error) || (tab === 'overview' && recent.error) ||
     ((tab === 'overview' || tab === 'report') && monthly.error) || (tab === 'report' && recurring.error) ||
     (tab === 'history' && history.error) || (tab === 'settings' && owner && (members.error || invitations.error));
@@ -257,7 +329,10 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     (tab === 'settings' && owner && (members.isPending || invitations.isPending));
   const refresh = async () => {
     setRefreshing(true);
-    try { await Promise.all([invalidate(), client.invalidateQueries({ queryKey: ['funds'] })]); }
+    try {
+      await triggerSync();
+      await Promise.all([invalidate(), client.invalidateQueries({ queryKey: ['funds'] })]);
+    }
     finally { setRefreshing(false); }
   };
 
@@ -267,6 +342,30 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       {tab !== 'overview' && tab !== 'accounts' && tab !== 'report' && <Text accessibilityRole="header" style={styles.pageTitle}>{tab === 'history' ? 'Lịch sử ghi chép' : 'Khác'}</Text>}
       {tab === 'history' && <MonthControl month={month} change={setMonth} />}
       <ErrorNote error={error ? message(error) : ''} />
+      {(failedCount > 0 || syncingCount > 0 || waitingCount > 0) && (
+        <View style={[styles.syncBanner, failedCount > 0 && styles.syncBannerError]}>
+          {syncingCount > 0 && failedCount === 0
+            ? <ActivityIndicator size="small" color={colors.green} />
+            : <Icon name={failedCount > 0 ? 'alert-circle-outline' : 'cloud-upload-outline'} size={18}
+                color={failedCount > 0 ? colors.danger : colors.green} />}
+          <Text style={[styles.syncBannerText, failedCount > 0 && { color: colors.danger }]}>
+            {failedCount > 0
+              ? `${failedCount} giao dịch đồng bộ lỗi`
+              : syncingCount > 0
+                ? `Đang đồng bộ ${syncingCount + waitingCount} giao dịch…`
+                : `${waitingCount} giao dịch lưu máy · Chờ đồng bộ`}
+          </Text>
+          {failedCount > 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => void retryFailedMutations()} style={styles.syncBannerAction}>
+              <Text style={[styles.syncBannerActionText, { color: colors.danger }]}>Thử lại</Text>
+            </Pressable>
+          ) : syncingCount === 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => void triggerSync()} style={styles.syncBannerAction}>
+              <Text style={styles.syncBannerActionText}>Đồng bộ</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
       {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
       {pending ? <Loading label="Đang tải dữ liệu…" /> : <>
         {tab === 'overview' && <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
@@ -343,7 +442,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     </View>
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
       previous={panel.transaction} template={panel.template} close={close}
-      saved={() => saved(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
+      saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
       categoryCreated={row => {
         client.setQueryData<Category[]>([root, 'categories'], existing =>
           existing ? (existing.some(item => item.id === row.id) ? existing : [...existing, row]) : [row]);
@@ -354,7 +453,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       saved={() => saved(panel.item.type === 'account' ? 'Đã lưu nguồn tiền' : 'Đã lưu danh mục')} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}
       share={async url => { await Share.share({ message: url }); }} />}
-    {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={() => saved('Đã xóa giao dịch')} close={close}
+    {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={msg => savedLocal(msg ?? 'Đã xóa giao dịch')} close={close}
       edit={() => setPanel({ type: 'entry', transaction: panel.row })} />}
     {owner && panel?.type === 'member' && <MemberActions root={root} row={panel.row} close={close} saved={() => saved('Đã cập nhật thành viên')} />}
     {owner && panel?.type === 'revokeInvite' && <ConfirmAction title="Thu hồi lời mời" detail={`Thu hồi lời mời của @${panel.row.username}?`}
@@ -428,15 +527,31 @@ function AcceptInvitation({ close, accepted }: { close: () => void; accepted: (f
 }
 
 function TransactionActions({ fund, row, close, saved, edit }: {
-  fund: Fund; row: Transaction; close: () => void; saved: () => void; edit: () => void;
+  fund: Fund; row: Transaction; close: () => void; saved: (feedback?: string) => void; edit: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
   if (confirm) return <ConfirmAction title="Xóa giao dịch" detail={`Xóa giao dịch ${formatMoney(row.amount)} khỏi số dư và báo cáo?`}
-    action={() => api(`/funds/${fund.id}/transactions/${row.id}`, 'DELETE', undefined, row.version)} close={close} saved={saved} />;
-  return <Sheet title="Giao dịch" close={close}>
-    <Card><SectionTitle>{formatMoney(row.amount)}</SectionTitle>{row.note ? <Text style={styles.subtitle}>{row.note}</Text> : null}</Card>
-    <Action label="Sửa giao dịch" icon="create-outline" onPress={edit} />
-    <Action label="Xóa giao dịch" icon="trash-outline" tone="danger" onPress={() => setConfirm(true)} />
+    action={() => deleteTransactionLocal(fund.id, row)} close={close} saved={() => saved('Đã xóa giao dịch')} />;
+  return <Sheet title="Giao dịch" close={close} busy={busy}>
+    <Card>
+      <SectionTitle>{formatMoney(row.amount)}</SectionTitle>
+      {row.note ? <Text style={styles.subtitle}>{row.note}</Text> : null}
+      {row.syncStatus === 'pending' && <Text style={[styles.subtitle, { color: colors.green }]}>Đã lưu trên máy · Đang chờ đồng bộ</Text>}
+    </Card>
+    {row.syncStatus === 'failed' && <>
+      <ErrorNote error={row.syncError ?? 'Không thể đồng bộ giao dịch này với máy chủ.'} />
+      <Action label="Thử đồng bộ lại" icon="refresh-outline" loading={busy} onPress={() => {
+        setBusy(true);
+        void retryFailedMutations(row.id).finally(() => { setBusy(false); saved('Đang đồng bộ lại…'); });
+      }} />
+      <Action label="Bỏ thao tác lỗi" icon="close-circle-outline" tone="light" disabled={busy} onPress={() => {
+        setBusy(true);
+        void discardFailedMutation(row.id).finally(() => { setBusy(false); saved('Đã bỏ thao tác lỗi'); });
+      }} />
+    </>}
+    <Action label="Sửa giao dịch" icon="create-outline" disabled={busy} onPress={edit} />
+    <Action label="Xóa giao dịch" icon="trash-outline" tone="danger" disabled={busy} onPress={() => setConfirm(true)} />
   </Sheet>;
 }
 
@@ -524,6 +639,12 @@ const styles = StyleSheet.create({
     gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.light, borderWidth: 1, borderColor: colors.green },
   activeFilterText: { fontSize: 13, fontWeight: '500', color: colors.deep },
   clearFilter: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  syncBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10,
+    borderRadius: 12, backgroundColor: colors.light, borderWidth: 1, borderColor: colors.border },
+  syncBannerError: { backgroundColor: '#fff1f2', borderColor: '#f6c2c7' },
+  syncBannerText: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.deep },
+  syncBannerAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.white },
+  syncBannerActionText: { fontSize: 12, fontWeight: '600', color: colors.green },
   logoutOnBlue: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff20' },
   fundSelectBody: { padding: 16, paddingTop: 24, paddingBottom: 32, gap: 16 },
   fundSelectIntro: { gap: 4 },

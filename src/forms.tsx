@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Crypto from 'expo-crypto';
 import { api } from './api';
+import { saveTransactionLocal } from './sync';
 import { CategoryIcon, categoryPresets } from './category-icons';
 import { accountLabel, formatMoney, kindLabel, message, parseAmount, shiftDay, today } from './domain';
 import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction } from './domain';
@@ -42,7 +42,6 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const manualCategory = useRef(Boolean(previous || prefilled));
-  const request = useRef<{ payload: string; id: string } | null>(null);
   const root = `/funds/${fund.id}`;
   const vnd = parseAmount(amount);
   const collapsedLimit = owner ? 7 : 8;
@@ -133,14 +132,9 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
       kind, amount: vnd, accountId: account, targetAccountId: kind === 'transfer' ? target : null,
       categoryId: kind === 'transfer' ? null : category || null, occurredOn: date, note,
     };
-    const serialized = JSON.stringify(payload);
-    if (!request.current || request.current.payload !== serialized) {
-      request.current = { payload: serialized, id: Crypto.randomUUID() };
-    }
     setBusy(true);
     try {
-      if (previous) await api(`${root}/transactions/${previous.id}`, 'PATCH', payload, previous.version);
-      else await api(root + '/transactions', 'POST', { ...payload, requestId: request.current.id });
+      await saveTransactionLocal(fund.id, payload, previous);
       saved();
     } catch (cause) { setKeypadOpen(false); setError(message(cause)); }
     finally { setBusy(false); }

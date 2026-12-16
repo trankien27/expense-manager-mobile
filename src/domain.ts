@@ -9,9 +9,13 @@ export type Account = {
 export type Category = {
   id: string; name: string; kind: 'expense' | 'income'; archivedAt: string | null;
 };
-export type Transaction = {
-  id: string; kind: Kind; accountId: string; targetAccountId: string | null; categoryId: string | null;
-  amount: string; occurredOn: string; note: string; version: number;
+export type TransactionPayload = {
+  kind: Kind; accountId: string; targetAccountId: string | null; categoryId: string | null;
+  amount: string; occurredOn: string; note: string;
+};
+export type SyncStatus = 'pending' | 'failed';
+export type Transaction = TransactionPayload & {
+  id: string; version: number; syncStatus?: SyncStatus; syncError?: string;
 };
 export type TransactionPage = { items: Transaction[]; nextCursor: string | null };
 export type Summary = {

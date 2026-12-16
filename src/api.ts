@@ -1,7 +1,7 @@
 import { fetch as nativeFetch } from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { cached, clearLocalUser, prepareLocalData, recordMutation, remember, setLocalUser } from './local-data';
+import { cached, clearLocalUser, prepareLocalData, recordMutation, remember, setLocalUser, withPendingOverlay } from './local-data';
 import { demoApi } from './demo-api';
 
 const sessionName = '__Host-ChiTieu';
@@ -188,7 +188,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, versi
           await setLocalUser(String(result.id));
         await remember(path, result);
       } catch { /* A cache failure must not hide a successful API response. */ }
-      return result;
+      return withPendingOverlay(path, result);
     } catch (error) {
       if (!(error instanceof ApiError) || error.status >= 500) {
         const local = cached<T>(path);
