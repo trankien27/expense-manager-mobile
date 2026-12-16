@@ -12,11 +12,12 @@ const kinds = Object.entries(kindLabel).map(([value, label]) => ({ value, label 
 const categoriesByKind = kinds.filter(option => option.value !== 'transfer');
 const accountKinds = Object.entries(accountLabel).map(([value, label]) => ({ value, label }));
 
-export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, close, saved }: {
+export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, close, saved, categoryCreated }: {
   fund: Fund; accounts: Account[]; categories: Category[]; recent?: Transaction[]; previous?: Transaction; template?: Recurring;
-  close: () => void; saved: () => void;
+  close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
 }) {
   const active = accounts.filter(row => !row.archivedAt);
+  const owner = fund.role === 'owner';
   const prefilled = categories.find(row => !row.archivedAt && row.id === template?.categoryId)?.id;
   const [kind, setKind] = useState<Kind>(previous?.kind ?? 'expense');
   const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? '');
@@ -30,6 +31,8 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   const [showAllCategories, setShowAllCategories] = useState(Boolean(previous || template));
   const [kindPickerOpen, setKindPickerOpen] = useState(false);
   const [keypadOpen, setKeypadOpen] = useState(!previous);
+  const [noteFocused, setNoteFocused] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
   const [calculation, setCalculation] = useState<{ left: bigint; operation: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -37,6 +40,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   const request = useRef<{ payload: string; id: string } | null>(null);
   const root = `/funds/${fund.id}`;
   const vnd = parseAmount(amount);
+  const collapsedLimit = owner ? 7 : 8;
   const sourceChoices = (existing?: string | null) => accounts.filter(row => !row.archivedAt || row.id === existing)
     .map(row => ({ value: row.id, label: row.name }));
   const usage = new Map<string, number>();
@@ -75,7 +79,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   function chooseCategory(value: string) {
     manualCategory.current = true;
     setAutoFilled(false);
-    if (availableCategories.findIndex(row => row.id === value) >= 6) setShowAllCategories(true);
+    if (availableCategories.findIndex(row => row.id === value) >= collapsedLimit) setShowAllCategories(true);
     setCategory(value);
   }
 
@@ -131,8 +135,19 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
   }
 
   return <Modal animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-    onRequestClose={() => { if (!busy) close(); }}>
-    <SafeAreaView style={formStyles.entryPage}>
+    onRequestClose={() => {
+      if (addingCategory) { setAddingCategory(false); return; }
+      if (!busy) close();
+    }}>
+    {addingCategory && kind !== 'transfer' ? <QuickCategoryForm fund={fund} kind={kind} categories={categories}
+      close={() => setAddingCategory(false)} created={row => {
+        categoryCreated?.(row);
+        manualCategory.current = true;
+        setAutoFilled(false);
+        setShowAllCategories(true);
+        setCategory(row.id);
+        setAddingCategory(false);
+      }} /> : <SafeAreaView style={formStyles.entryPage}>
       <View style={formStyles.entryHeader}>
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={close} style={formStyles.headerSide}>
           <Icon name="close" size={23} color={colors.ink} /></Pressable>
@@ -148,8 +163,8 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
         onPress={() => { changeKind(item.value); setKindPickerOpen(false); }} style={formStyles.kindMenuItem}>
         <Text style={[formStyles.kindMenuText, item.value === kind && { color: colors.green }]}>{item.label}</Text>
         {item.value === kind && <Icon name="checkmark" size={18} />}</Pressable>)}</View>}
-      <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={formStyles.entryScroll} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView contentContainerStyle={formStyles.entryScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Pressable accessibilityRole="button" accessibilityLabel="Nhập số tiền" onPress={() => setKeypadOpen(true)}
             style={formStyles.amountCard}><Text style={formStyles.amountLabel}>Số tiền</Text>
             <Text style={formStyles.amountDisplay}>{vnd ? formatMoney(vnd) : '0 ₫'}</Text>
@@ -167,7 +182,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
             <View style={formStyles.categoryDivider} />
             <Text style={formStyles.frequentTitle}>{showAllCategories ? 'Tất cả danh mục' : 'Mục hay dùng  ⌃'}</Text>
             <View style={formStyles.categoryGrid}>
-              {availableCategories.slice(0, showAllCategories ? undefined : 8).map(row =>
+              {availableCategories.slice(0, showAllCategories ? undefined : collapsedLimit).map(row =>
                 <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: category === row.id }}
                   onPress={() => chooseCategory(row.id)} style={formStyles.categoryItem}>
                   <View style={[formStyles.categoryIconWrap, category === row.id && formStyles.categorySelected]}>
@@ -175,12 +190,27 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                     {(usage.get(row.id) ?? 0) > 0 && <View style={formStyles.favoriteStar}><Icon name="star" size={13} color={colors.green} /></View>}
                   </View>
                   <Text numberOfLines={1} style={[formStyles.categoryName, category === row.id && { color: colors.green }]}>{row.name}</Text>
-                </Pressable>)}</View>
+                </Pressable>)}
+              {owner && <Pressable accessibilityRole="button" accessibilityLabel="Thêm danh mục mới"
+                onPress={() => { setKeypadOpen(false); setAddingCategory(true); }} style={formStyles.categoryItem}>
+                <View style={formStyles.categoryAddIcon}><Icon name="add" size={22} color={colors.green} /></View>
+                <Text numberOfLines={1} style={[formStyles.categoryName, { color: colors.green }]}>Thêm mới</Text>
+              </Pressable>}
+            </View>
             {suggestion && <Pressable accessibilityRole="button" onPress={() => chooseCategory(suggestion.id)} style={formStyles.suggestion}>
               <Icon name="sparkles-outline" size={16} /><Text style={formStyles.suggestionText}>
                 {autoFilled ? `Đã điền theo lịch sử · ${suggestion.name}` : `Gợi ý theo lịch sử · ${suggestion.name}`}</Text>
             </Pressable>}
           </View>}
+          <View style={[formStyles.noteCard, noteFocused && formStyles.noteCardFocused]}>
+            <Icon name="document-text-outline" size={20} color={noteFocused ? colors.green : colors.muted} />
+            <TextInput accessibilityLabel="Diễn giải" value={note} onChangeText={value => {
+              setNote(value); setSuggested(null); setAutoFilled(false);
+              if (!manualCategory.current) setCategory('');
+            }} onFocus={() => { setKeypadOpen(false); setNoteFocused(true); }} onBlur={() => setNoteFocused(false)}
+              placeholder="Diễn giải · ví dụ Cà phê sáng"
+              placeholderTextColor={colors.muted} maxLength={250} style={formStyles.noteInput} />
+          </View>
           <View style={formStyles.detailCard}>
             <View style={formStyles.fundRow}><Icon name="wallet-outline" size={19} />
               <Text style={formStyles.fundName}>{fund.name}</Text></View>
@@ -196,14 +226,6 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           <ErrorNote error={error} />
           <Action label={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'} icon="checkmark" loading={busy} onPress={() => void save()} />
         </ScrollView>
-        <View style={formStyles.noteBar}>
-          <Icon name="document-text-outline" size={20} color={colors.muted} />
-          <TextInput accessibilityLabel="Diễn giải" value={note} onChangeText={value => {
-            setNote(value); setSuggested(null); setAutoFilled(false);
-            if (!manualCategory.current) setCategory('');
-          }} onFocus={() => setKeypadOpen(false)} placeholder="Diễn giải · ví dụ Cà phê sáng"
-            placeholderTextColor={colors.muted} maxLength={250} style={formStyles.noteInput} />
-        </View>
         {keypadOpen && <View style={formStyles.keypad}>
           <View style={formStyles.keypadGrid}>{[
             'AC', '÷', '×', 'backspace', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '000', '00', 'done',
@@ -215,8 +237,64 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           </Pressable>)}</View>
         </View>}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </SafeAreaView>}
   </Modal>;
+}
+
+function QuickCategoryForm({ fund, kind, categories, close, created }: {
+  fund: Fund; kind: 'income' | 'expense'; categories: Category[]; close: () => void; created: (row: Category) => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [showAllPresets, setShowAllPresets] = useState(false);
+  const presets = categoryPresets.filter(preset => preset.kind === kind && !categories.some(existing =>
+    existing.kind === kind && existing.name.trim().toLocaleLowerCase('vi') === preset.name.toLocaleLowerCase('vi')));
+
+  async function save() {
+    if (!name.trim()) {
+      setError('Nhập tên danh mục.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const row = await api<Category>(`/funds/${fund.id}/categories`, 'POST', { name: name.trim(), kind, archived: false });
+      created(row);
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+
+  return <SafeAreaView style={formStyles.quickSheet}>
+    <View style={formStyles.quickHeader}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" disabled={busy} onPress={close} style={formStyles.headerSide}>
+        <Icon name="arrow-back" size={23} color={colors.ink} /></Pressable>
+      <Text accessibilityRole="header" style={formStyles.quickTitle}>Thêm danh mục {kindLabel[kind].toLowerCase()}</Text>
+      <View style={formStyles.headerSide} />
+    </View>
+    <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <ScrollView contentContainerStyle={formStyles.quickBody} keyboardShouldPersistTaps="handled">
+        {presets.length > 0 && <View style={formStyles.presetSection}>
+          <View style={formStyles.presetHeader}><Text style={formStyles.sectionTitle}>Chọn nhanh danh mục</Text>
+            {presets.length > 6 && <Pressable accessibilityRole="button" onPress={() => setShowAllPresets(!showAllPresets)} style={formStyles.textButton}>
+              <Text style={formStyles.showAll}>{showAllPresets ? 'Thu gọn' : 'Tất cả ›'}</Text></Pressable>}</View>
+          <View style={formStyles.presetGrid}>{presets.slice(0, showAllPresets ? undefined : 6).map(preset =>
+            <Pressable key={preset.name} accessibilityRole="button" accessibilityLabel={`Chọn ${preset.name}`}
+              accessibilityState={{ selected: name === preset.name }} onPress={() => setName(preset.name)}
+              style={[formStyles.presetTile, name === preset.name && formStyles.presetTileSelected]}>
+              <CategoryIcon name={preset.name} kind={preset.kind} size={38} />
+              <Text numberOfLines={2} style={formStyles.presetLabel}>{preset.name}</Text>
+            </Pressable>)}</View>
+        </View>}
+        <Field label="Tên danh mục" value={name} onChangeText={setName} maxLength={100} placeholder="Ví dụ Quà tặng, Thú cưng…" />
+        {Boolean(name.trim()) && <View style={formStyles.categoryPreview}>
+          <CategoryIcon name={name} kind={kind} size={34} />
+          <Text style={{ color: colors.muted, fontSize: 12 }}>Biểu tượng của danh mục này</Text></View>}
+        <ErrorNote error={error} />
+        <Action label="Lưu danh mục" loading={busy} icon="checkmark" onPress={() => void save()} />
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
 }
 
 const formStyles = StyleSheet.create({
@@ -258,13 +336,21 @@ const formStyles = StyleSheet.create({
   favoriteStar: { position: 'absolute', top: 0, right: -6 },
   categorySelected: { borderColor: colors.green, backgroundColor: colors.light },
   categoryIcon: { width: 35, height: 35, borderRadius: 10, backgroundColor: '#f0f2f6', alignItems: 'center', justifyContent: 'center' },
+  categoryAddIcon: { width: 39, height: 39, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.green,
+    backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   categoryName: { color: colors.ink, fontSize: 11, fontWeight: '500', textAlign: 'center' },
   detailCard: { backgroundColor: colors.white, borderRadius: 15, padding: 12, gap: 9 },
   fundRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fundName: { color: colors.ink, fontSize: 16, fontWeight: '500' },
-  noteBar: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.border },
+  noteCard: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: colors.white, borderRadius: 15, borderWidth: 1, borderColor: 'transparent' },
+  noteCardFocused: { borderColor: colors.green, borderWidth: 2 },
   noteInput: { flex: 1, minHeight: 48, fontSize: 14, lineHeight: 20, color: colors.ink, paddingVertical: 8 },
+  quickSheet: { flex: 1, backgroundColor: colors.paper },
+  quickHeader: { minHeight: 56, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.paper },
+  quickTitle: { flex: 1, fontSize: 18, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+  quickBody: { padding: 16, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 640, alignSelf: 'center' },
   keypad: { backgroundColor: '#f4f5f7', borderTopWidth: 1, borderTopColor: '#d8dce3' },
   keypadGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   key: { width: '25%', minHeight: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 0.5, borderColor: '#d5d8dd', backgroundColor: colors.white },

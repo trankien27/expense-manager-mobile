@@ -283,7 +283,12 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       </Pressable>)}
     </View>
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
-      previous={panel.transaction} template={panel.template} close={close} saved={saved} />}
+      previous={panel.transaction} template={panel.template} close={close} saved={saved}
+      categoryCreated={row => {
+        client.setQueryData<Category[]>([root, 'categories'], existing =>
+          existing ? (existing.some(item => item.id === row.id) ? existing : [...existing, row]) : [row]);
+        void client.invalidateQueries({ queryKey: [root, 'categories'] });
+      }} />}
     {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows} close={close} saved={saved} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}
       share={async url => { await Share.share({ message: url }); }} />}

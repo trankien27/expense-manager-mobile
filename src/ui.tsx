@@ -113,7 +113,7 @@ export function Sheet({ title, children, close, busy }: { title: string; childre
     <SafeAreaView style={styles.sheet}>
       <View style={styles.sheetHeader}><SectionTitle>{title}</SectionTitle>
         <IconButton label="Đóng" name="close" onPress={close} disabled={busy} /></View>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
