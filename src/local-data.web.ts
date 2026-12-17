@@ -47,6 +47,14 @@ export function rawCached<T>(path: string): T | undefined {
   return values.get(path) as T | undefined;
 }
 
+export function cachedPaths(prefix: string): string[] {
+  const result: string[] = [];
+  for (const key of values.keys()) {
+    if (key.startsWith(prefix)) result.push(key);
+  }
+  return result;
+}
+
 export async function remember<T>(path: string, payload: T) {
   if (path.startsWith('/auth/csrf')) return;
   values.set(path, payload);

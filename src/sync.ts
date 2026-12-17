@@ -1,8 +1,8 @@
 import * as Crypto from 'expo-crypto';
 import { api, ApiError } from './api';
-import type { Category, Monthly, Summary, Transaction, TransactionPayload } from './domain';
+import type { Category, Monthly, Summary, Transaction, TransactionPage, TransactionPayload } from './domain';
 import {
-  getCurrentLocalUser, getPendingMutations, rawCached, remember, removePendingMutation,
+  cachedPaths, getCurrentLocalUser, getPendingMutations, rawCached, remember, removePendingMutation,
   savePendingMutation, subscribePending,
 } from './local-data';
 import { applyPendingOverlay } from './overlay';
@@ -62,7 +62,20 @@ function clearRetryTimer() {
   }
 }
 
-async function commitOverlayToSnapshots(mutation: PendingMutation) {
+function matchesSnapshotFilter(tx: Transaction, queryString: string): boolean {
+  const params = new URLSearchParams(queryString);
+  const month = params.get('month');
+  if (month && !tx.occurredOn.startsWith(month)) return false;
+  const kind = params.get('kind');
+  if (kind && tx.kind !== kind) return false;
+  const accountId = params.get('accountId');
+  if (accountId && tx.accountId !== accountId && tx.targetAccountId !== accountId) return false;
+  const categoryId = params.get('categoryId');
+  if (categoryId && tx.categoryId !== categoryId) return false;
+  return true;
+}
+
+async function commitOverlayToSnapshots(mutation: PendingMutation, committedTx?: Transaction | null) {
   const fundId = mutation.fundId;
   const getCategories = (id: string) => rawCached<Category[]>(`/funds/${id}/categories`);
   const summaryPath = `/funds/${fundId}/summary`;
@@ -81,6 +94,21 @@ async function commitOverlayToSnapshots(mutation: PendingMutation) {
       const nextMonthly = applyPendingOverlay(monthlyPath, rawMonthly, [mutation], getCategories);
       await remember(monthlyPath, nextMonthly);
     }
+  }
+  const txPrefix = `/funds/${fundId}/transactions`;
+  for (const path of cachedPaths(txPrefix)) {
+    const rawPage = rawCached<TransactionPage>(path);
+    if (!rawPage || !Array.isArray(rawPage.items)) continue;
+    const queryString = path.includes('?') ? path.split('?', 2)[1] : '';
+    const params = new URLSearchParams(queryString);
+    const filtered = rawPage.items.filter(item =>
+      item.id !== mutation.localId && item.id !== mutation.serverId && item.id !== committedTx?.id);
+    if (committedTx && !params.has('cursor') && matchesSnapshotFilter(committedTx, queryString)) {
+      const insertAt = filtered.findIndex(item => committedTx.occurredOn >= item.occurredOn);
+      if (insertAt < 0) filtered.push(committedTx);
+      else filtered.splice(insertAt, 0, committedTx);
+    }
+    await remember(path, { ...rawPage, items: filtered });
   }
 }
 
@@ -278,7 +306,8 @@ async function runSyncPass() {
         );
         const serverId = result.id;
         const serverVersion = 'version' in result && typeof result.version === 'number' ? result.version : 1;
-        await commitOverlayToSnapshots(next);
+        const committed: Transaction = { ...next.payload, id: serverId, version: serverVersion };
+        await commitOverlayToSnapshots(next, committed);
         await removePendingMutation(next.id);
         for (const followUp of getPendingMutations().filter(item => item.localId === next.localId)) {
           await savePendingMutation({
@@ -295,7 +324,8 @@ async function runSyncPass() {
           next.payload,
           next.version ?? undefined,
         );
-        await commitOverlayToSnapshots(next);
+        const committed: Transaction = { ...next.payload, id: next.serverId, version: result.version };
+        await commitOverlayToSnapshots(next, committed);
         await removePendingMutation(next.id);
         for (const followUp of getPendingMutations().filter(item => item.localId === next.localId)) {
           await savePendingMutation({
@@ -306,7 +336,7 @@ async function runSyncPass() {
         }
       } else if (next.op === 'delete' && next.serverId) {
         await api(`${root}/transactions/${next.serverId}`, 'DELETE', undefined, next.version ?? undefined);
-        await commitOverlayToSnapshots(next);
+        await commitOverlayToSnapshots(next, null);
         await removePendingMutation(next.id);
       }
       syncedFunds.add(next.fundId);

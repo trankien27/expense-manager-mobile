@@ -135,6 +135,14 @@ export function rawCached<T>(path: string): T | undefined {
   return values.get(path) as T | undefined;
 }
 
+export function cachedPaths(prefix: string): string[] {
+  const result: string[] = [];
+  for (const key of values.keys()) {
+    if (key.startsWith(prefix)) result.push(key);
+  }
+  return result;
+}
+
 export async function remember<T>(path: string, payload: T) {
   if (Platform.OS === 'web' || !currentUser || path.startsWith('/auth/csrf')) return;
   values.set(path, payload);
@@ -230,13 +238,15 @@ export async function recordMutation(path: string, method: string, result: unkno
   for (const [key, value] of values) {
     if (!key.startsWith(`${prefix}/transactions`) || !value || typeof value !== 'object' || !('items' in value)) continue;
     const page = value as { items: { id: string }[]; nextCursor: string | null };
-    const changed = result as { id?: string; kind?: string; occurredOn?: string } | null;
+    const changed = result as { id?: string; kind?: string; occurredOn?: string; accountId?: string; targetAccountId?: string | null; categoryId?: string | null } | null;
     if (method !== 'DELETE' && (!changed?.kind || !changed.occurredOn)) continue;
     const rows = page.items.filter(row => row.id !== itemId && row.id !== changed?.id);
     const params = new URLSearchParams(key.split('?', 2)[1] ?? '');
     const matchesFilter = !params.get('kind') || params.get('kind') === changed?.kind;
     const matchesMonth = !params.get('month') || changed?.occurredOn?.startsWith(params.get('month')!);
-    if (method !== 'DELETE' && changed?.id && !params.has('cursor') && matchesFilter && matchesMonth) {
+    const matchesAccount = !params.get('accountId') || changed?.accountId === params.get('accountId') || changed?.targetAccountId === params.get('accountId');
+    const matchesCategory = !params.get('categoryId') || changed?.categoryId === params.get('categoryId');
+    if (method !== 'DELETE' && changed?.id && !params.has('cursor') && matchesFilter && matchesMonth && matchesAccount && matchesCategory) {
       rows.unshift(changed as { id: string });
     }
     await remember(key, { ...page, items: rows });

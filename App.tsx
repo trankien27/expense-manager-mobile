@@ -34,6 +34,7 @@ const dockTabs: ReadonlyArray<{ id: Exclude<Tab, 'history'>; label: string; icon
 type Tab = 'overview' | 'accounts' | 'history' | 'report' | 'settings';
 type ModalState =
   | { type: 'funds' } | { type: 'createFund' } | { type: 'accept' } | { type: 'invite' }
+  | { type: 'confirmLogout' }
   | { type: 'entry'; transaction?: Transaction; template?: Recurring }
   | { type: 'resource'; item: Resource }
   | { type: 'transaction'; row: Transaction }
@@ -238,7 +239,13 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
         </MotionPressable>
       )}
       {(!fund || tab === 'settings') && (
-        <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />
+        <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => {
+          if (pendingAll.length > 0) {
+            setPanel({ type: 'confirmLogout' });
+            return;
+          }
+          void onLogout().catch(cause => setError(message(cause)));
+        }} />
       )}
     </View>
   </View>;
@@ -302,6 +309,17 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(null)} accepted={row => {
         void client.invalidateQueries({ queryKey: ['funds'] }).then(() => select(row));
       }} />}
+      {panel?.type === 'confirmLogout' && <Sheet title="Còn giao dịch chưa đồng bộ" close={() => setPanel(null)}>
+        <Text style={styles.subtitle}>
+          Hiện còn {pendingAll.length} giao dịch lưu trên máy chưa đẩy lên hệ thống. Nếu đăng xuất ngay, các giao dịch này sẽ bị xóa khỏi thiết bị.
+        </Text>
+        <Action label="Đồng bộ ngay" icon="refresh-outline" onPress={() => { setPanel(null); void manualSync(); }} />
+        <Action label="Vẫn đăng xuất" tone="danger" icon="log-out-outline" onPress={() => {
+          setPanel(null);
+          void onLogout().catch(cause => setError(message(cause)));
+        }} />
+        <Action label="Hủy" tone="light" onPress={() => setPanel(null)} />
+      </Sheet>}
       <Toast message={syncNotice} />
     </View>
   </View>;
