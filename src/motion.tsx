@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import {
   AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View,
@@ -13,22 +13,38 @@ export const motion = {
 } as const;
 
 let reducedMotionCached = false;
+let reducedMotionInitialized = false;
+const reducedMotionListeners = new Set<() => void>();
+
+function initReducedMotion() {
+  if (reducedMotionInitialized) return;
+  reducedMotionInitialized = true;
+  void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+    if (reducedMotionCached !== value) {
+      reducedMotionCached = value;
+      reducedMotionListeners.forEach(listener => listener());
+    }
+  }).catch(() => {});
+  AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
+    if (reducedMotionCached !== value) {
+      reducedMotionCached = value;
+      reducedMotionListeners.forEach(listener => listener());
+    }
+  });
+}
+
+function subscribeReducedMotion(listener: () => void) {
+  initReducedMotion();
+  reducedMotionListeners.add(listener);
+  return () => { reducedMotionListeners.delete(listener); };
+}
+
+function getReducedMotionSnapshot() {
+  return reducedMotionCached;
+}
 
 export function useReduceMotion() {
-  const [reduced, setReduced] = useState(reducedMotionCached);
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      reducedMotionCached = value;
-      if (mounted) setReduced(value);
-    }).catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
-      reducedMotionCached = value;
-      if (mounted) setReduced(value);
-    });
-    return () => { mounted = false; sub.remove(); };
-  }, []);
-  return reduced;
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, getReducedMotionSnapshot);
 }
 
 export function FadeSlide({ children, delay = 0, offset = 12, duration = motion.duration.normal, style }: {
@@ -108,49 +124,82 @@ export function MotionPressable({
 
 export function AnimatedProgress({ percent, style }: { percent: number; style?: StyleProp<ViewStyle> }) {
   const reduced = useReduceMotion();
-  const clamped = Math.max(0, Math.min(100, percent));
-  const [widthAnim] = useState(() => new Animated.Value(reduced ? clamped : 0));
+  const ratio = Math.max(0, Math.min(100, percent)) / 100;
+  const [scaleX] = useState(() => new Animated.Value(reduced ? ratio : 0));
 
   useEffect(() => {
     if (reduced) {
-      widthAnim.setValue(clamped);
+      scaleX.setValue(ratio);
       return;
     }
-    const anim = Animated.timing(widthAnim, {
-      toValue: clamped,
+    const anim = Animated.timing(scaleX, {
+      toValue: ratio,
       duration: motion.duration.slow,
       easing: motion.ease,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [clamped, reduced, widthAnim]);
+  }, [ratio, reduced, scaleX]);
 
-  const width = widthAnim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] });
-  return <Animated.View style={[style, { width }]} />;
+  return <Animated.View style={[style, { width: '100%', transformOrigin: 'left center', transform: [{ scaleX }] }]} />;
 }
 
 export function AnimatedBar({ height, style }: { height: number; style?: StyleProp<ViewStyle> }) {
   const reduced = useReduceMotion();
-  const [heightAnim] = useState(() => new Animated.Value(reduced ? height : 0));
+  const [scaleY] = useState(() => new Animated.Value(reduced ? 1 : 0));
 
   useEffect(() => {
     if (reduced) {
-      heightAnim.setValue(height);
+      scaleY.setValue(1);
       return;
     }
-    const anim = Animated.timing(heightAnim, {
-      toValue: height,
+    scaleY.setValue(0);
+    const anim = Animated.timing(scaleY, {
+      toValue: 1,
       duration: motion.duration.slow,
       easing: motion.ease,
-      useNativeDriver: false,
+      useNativeDriver: true,
     });
     anim.start();
     return () => anim.stop();
-  }, [height, heightAnim, reduced]);
+  }, [height, reduced, scaleY]);
 
-  return <Animated.View style={[style, { height: heightAnim }]} />;
+  return <Animated.View style={[style, { height, transformOrigin: 'bottom center', transform: [{ scaleY }] }]} />;
 }
+
+export function TabPane({ active, mounted, children }: { active: boolean; mounted: boolean; children: ReactNode }) {
+  const reduced = useReduceMotion();
+  const [opacity] = useState(() => new Animated.Value(1));
+  const [translateY] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!active || !mounted) return;
+    if (reduced) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+      return;
+    }
+    opacity.setValue(0.86);
+    translateY.setValue(6);
+    const anim = Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 160, easing: motion.ease, useNativeDriver: true }),
+      Animated.spring(translateY, { toValue: 0, ...motion.liquidSpring }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [active, mounted, opacity, reduced, translateY]);
+
+  if (!mounted) return null;
+  return <Animated.View style={[tabPaneStyles.pane, !active && tabPaneStyles.hidden, { opacity, transform: [{ translateY }] }]}>
+    {children}
+  </Animated.View>;
+}
+
+const tabPaneStyles = StyleSheet.create({
+  pane: { flex: 1 },
+  hidden: { display: 'none' },
+});
 
 export function LiquidBackdrop() {
   return null;

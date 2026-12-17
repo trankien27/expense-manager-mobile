@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Animated, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './api';
 import { saveTransactionLocal } from './sync';
 import { CategoryIcon, categoryPresets } from './category-icons';
 import { accountLabel, formatMoney, kindLabel, message, parseAmount, shiftDay, today } from './domain';
 import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction } from './domain';
 import { radius, space } from './design';
-import { FadeSlide, LiquidBackdrop, MotionPressable } from './motion';
+import { FadeSlide, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './motion';
 import { Action, colors, DateField, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, Options, Sheet } from './ui';
 
 const normalizeSearch = (value: string) =>
@@ -141,11 +140,48 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
     finally { setBusy(false); }
   }
 
-  return <Modal animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-    onRequestClose={() => {
-      if (addingCategory) { setAddingCategory(false); return; }
-      if (!busy) close();
-    }}>
+  const reduced = useReduceMotion();
+  const [sheetY] = useState(() => new Animated.Value(reduced ? 0 : 42));
+  const [sheetOpacity] = useState(() => new Animated.Value(reduced ? 1 : 0));
+  const closingRef = useRef(false);
+
+  useEffect(() => {
+    if (reduced) return;
+    const anim = Animated.parallel([
+      Animated.spring(sheetY, { toValue: 0, tension: 260, friction: 24, useNativeDriver: true }),
+      Animated.timing(sheetOpacity, { toValue: 1, duration: 150, easing: motion.ease, useNativeDriver: true }),
+    ]);
+    anim.start();
+    return () => anim.stop();
+  }, [reduced, sheetOpacity, sheetY]);
+
+  function dismiss() {
+    if (busy || closingRef.current) return;
+    if (reduced) {
+      close();
+      return;
+    }
+    closingRef.current = true;
+    Animated.parallel([
+      Animated.timing(sheetY, { toValue: 36, duration: 130, easing: motion.ease, useNativeDriver: true }),
+      Animated.timing(sheetOpacity, { toValue: 0, duration: 130, easing: motion.ease, useNativeDriver: true }),
+    ]).start(() => close());
+  }
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (addingCategory) {
+        setAddingCategory(false);
+        return true;
+      }
+      if (!busy) dismiss();
+      return true;
+    });
+    return () => sub.remove();
+  });
+
+  return <Animated.View style={[formStyles.entryOverlay, { opacity: sheetOpacity, transform: [{ translateY: sheetY }] }]}>
     {addingCategory && kind !== 'transfer' ? <QuickCategoryForm fund={fund} kind={kind} categories={categories}
       close={() => setAddingCategory(false)} created={row => {
         categoryCreated?.(row);
@@ -154,10 +190,10 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
         setShowAllCategories(true);
         setCategory(row.id);
         setAddingCategory(false);
-      }} /> : <SafeAreaView style={formStyles.entryPage}>
+      }} /> : <View style={formStyles.entryPage}>
       <LiquidBackdrop />
       <View style={formStyles.entryHeader}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={close} scaleTo={0.92} style={formStyles.headerPillBtn}>
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={dismiss} scaleTo={0.92} style={formStyles.headerPillBtn}>
           <Icon name="close" size={21} color={colors.ink} /></MotionPressable>
         <MotionPressable accessibilityRole="button" accessibilityLabel="Chọn loại giao dịch" onPress={() => setKindPickerOpen(!kindPickerOpen)}
           scaleTo={0.96} style={formStyles.kindDropdown}><Text style={formStyles.kindDropdownText}>{kindLabel[kind]}</Text>
@@ -254,20 +290,20 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           <ErrorNote error={error} />
           <Action label={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'} icon="checkmark" loading={busy} onPress={() => void save()} />
         </ScrollView>
-        {keypadOpen && <FadeSlide offset={16} duration={180}><View style={formStyles.keypad}>
+        {keypadOpen && <View style={formStyles.keypad}>
           <View style={formStyles.keypadGrid}>{[
             'AC', '÷', '×', 'backspace', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '000', '00', 'done',
-          ].map(key => <MotionPressable key={key} accessibilityRole="button"
+          ].map(key => <Pressable key={key} accessibilityRole="button"
             accessibilityLabel={key === 'backspace' ? 'Xóa một số' : key === 'done' ? 'Xong' : key}
-            onPress={() => pressKey(key)} scaleTo={0.94}
-            style={[formStyles.key, key === 'done' && formStyles.doneKey]}>
+            onPress={() => pressKey(key)}
+            style={({ pressed }) => [formStyles.key, key === 'done' && formStyles.doneKey, pressed && formStyles.keyPressed]}>
             <Text style={[formStyles.keyText, key === 'done' && formStyles.doneKeyText]}>
               {key === 'backspace' ? '⌫' : key === 'done' ? 'Xong' : key}</Text>
-          </MotionPressable>)}</View>
-        </View></FadeSlide>}
+          </Pressable>)}</View>
+        </View>}
       </KeyboardAvoidingView>
-    </SafeAreaView>}
-  </Modal>;
+    </View>}
+  </Animated.View>;
 }
 
 function QuickCategoryForm({ fund, kind, categories, close, created }: {
@@ -294,7 +330,7 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
     finally { setBusy(false); }
   }
 
-  return <SafeAreaView style={formStyles.quickSheet}>
+  return <View style={formStyles.quickSheet}>
     <View style={formStyles.quickHeader}>
       <MotionPressable accessibilityRole="button" accessibilityLabel="Quay lại" disabled={busy} onPress={close} scaleTo={0.92} style={formStyles.headerSide}>
         <Icon name="arrow-back" size={23} color={colors.ink} /></MotionPressable>
@@ -325,10 +361,11 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
         </FadeSlide>
       </ScrollView>
     </KeyboardAvoidingView>
-  </SafeAreaView>;
+  </View>;
 }
 
 const formStyles = StyleSheet.create({
+  entryOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, backgroundColor: colors.paper },
   entryPage: { flex: 1, backgroundColor: colors.paper },
   entryHeader: { minHeight: 62, paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 2 },
   headerSide: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
@@ -499,6 +536,25 @@ export function NewFundForm({ close, saved }: { close: () => void; saved: (fund:
     <Field label="Tên quỹ" value={name} onChangeText={setName} maxLength={100} placeholder="Ví dụ Quỹ gia đình" />
     <ErrorNote error={error} />
     <Action label="Tạo quỹ" loading={busy} disabled={!name.trim()} onPress={() => void save()} />
+  </Sheet>;
+}
+
+export function RenameFundForm({ fund, close, saved }: { fund: Fund; close: () => void; saved: (fund: Fund) => void }) {
+  const [name, setName] = useState(fund.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const trimmed = name.trim();
+  async function save() {
+    setBusy(true);
+    setError('');
+    try { saved(await api<Fund>(`/funds/${fund.id}`, 'PATCH', { name: trimmed })); }
+    catch (cause) { setError(message(cause)); }
+    finally { setBusy(false); }
+  }
+  return <Sheet title="Đổi tên quỹ" close={close} busy={busy}>
+    <Field label="Tên quỹ mới" value={name} onChangeText={setName} maxLength={100} placeholder="Ví dụ Quỹ gia đình" />
+    <ErrorNote error={error} />
+    <Action label="Lưu tên quỹ" icon="checkmark" loading={busy} disabled={!trimmed || trimmed === fund.name} onPress={() => void save()} />
   </Sheet>;
 }
 

@@ -9,10 +9,10 @@ import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQu
 import { api, ApiError, cached, clearSession, enrollRefreshToken, logout, prepareOfflineData } from './src/api';
 import { formatMoney, message, roleLabel, shiftMonth, today } from './src/domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
-import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
+import { InviteForm, memberRoles, NewFundForm, RenameFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
-import { FadeSlide, LaunchScreen, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './src/motion';
+import { FadeSlide, LaunchScreen, LiquidBackdrop, motion, MotionPressable, TabPane, useReduceMotion } from './src/motion';
 import { AccountsView, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
 import {
   deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
@@ -34,7 +34,7 @@ const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: s
 ];
 type Tab = 'overview' | 'accounts' | 'history' | 'report' | 'settings';
 type ModalState =
-  | { type: 'funds' } | { type: 'createFund' } | { type: 'accept' } | { type: 'invite' }
+  | { type: 'funds' } | { type: 'createFund' } | { type: 'renameFund'; fund: Fund } | { type: 'accept' } | { type: 'invite' }
   | { type: 'confirmLogout' }
   | { type: 'entry'; transaction?: Transaction; template?: Recurring }
   | { type: 'resource'; item: Resource }
@@ -288,6 +288,13 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
                       <Text style={[styles.fundRoleText, primary && { color: colors.white }]}>{roleLabel[row.role]}</Text>
                     </View>
                   </View>
+                  {row.role === 'owner' && (
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Đổi tên quỹ ${row.name}`}
+                      hitSlop={8} onPress={event => { event.stopPropagation(); setPanel({ type: 'renameFund', fund: row }); }}
+                      style={({ pressed }) => [styles.fundEditBtn, primary && styles.fundEditBtnPrimary, pressed && { opacity: 0.68 }]}>
+                      <Icon name="create-outline" size={18} color={primary ? colors.white : colors.ink} />
+                    </Pressable>
+                  )}
                   <Icon name="chevron-forward" size={18} color={primary ? 'rgba(255,255,255,0.7)' : colors.muted} />
                 </MotionPressable>
               </FadeSlide>;
@@ -309,6 +316,13 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       {panel?.type === 'createFund' && <NewFundForm close={() => setPanel(null)} saved={row => {
         client.setQueryData<Fund[]>(['funds'], existing => [...(existing ?? []), row]);
         select(row.id, 'settings');
+        void client.invalidateQueries({ queryKey: ['funds'] });
+      }} />}
+      {panel?.type === 'renameFund' && <RenameFundForm fund={panel.fund} close={() => setPanel(null)} saved={row => {
+        client.setQueryData<Fund[]>(['funds'], existing =>
+          existing?.map(item => item.id === row.id ? { ...item, name: row.name } : item) ?? [row]);
+        setPanel(null);
+        setSyncNotice('Đã đổi tên quỹ');
         void client.invalidateQueries({ queryKey: ['funds'] });
       }} />}
       {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(null)} accepted={row => {
@@ -342,6 +356,12 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const [categoryFilter, setCategoryFilter] = useState('');
   const [toast, setToast] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [visited, setVisited] = useState<Record<Tab, boolean>>({
+    overview: true, accounts: false, report: false, history: false, settings: false,
+  });
+  useEffect(() => {
+    setVisited(prev => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, [tab]);
   const owner = fund.role === 'owner';
   const canRecord = fund.role !== 'viewer';
   function notify(text: string) {
@@ -424,11 +444,12 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const error = accounts.error || categories.error || ((tab === 'overview' || tab === 'accounts' || tab === 'report') && summary.error) || (tab === 'overview' && recent.error) ||
     ((tab === 'overview' || tab === 'report') && monthly.error) || (tab === 'report' && recurring.error) ||
     (tab === 'history' && history.error) || (tab === 'settings' && owner && (members.error || invitations.error));
-  const pending = accounts.isPending || categories.isPending ||
-    (tab === 'overview' && (summary.isPending || monthly.isPending || recent.isPending)) ||
-    (tab === 'accounts' && summary.isPending) ||
-    (tab === 'report' && (summary.isPending || monthly.isPending || recurring.isPending)) || (tab === 'history' && history.isPending) ||
-    (tab === 'settings' && owner && (members.isPending || invitations.isPending));
+  const basePending = accounts.isPending || categories.isPending;
+  const overviewPending = basePending || summary.isPending || monthly.isPending || recent.isPending;
+  const accountsPending = basePending || summary.isPending;
+  const reportPending = basePending || summary.isPending || monthly.isPending || recurring.isPending;
+  const historyPending = basePending || history.isPending;
+  const settingsPending = basePending || (owner && (members.isPending || invitations.isPending));
   const refresh = async () => {
     setRefreshing(true);
     try {
@@ -438,47 +459,66 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     finally { setRefreshing(false); }
   };
 
+  const sharedStatus = <>
+    <ErrorNote error={error ? message(error) : ''} />
+    {(failedCount > 0 || syncingCount > 0 || waitingCount > 0) && (
+      <View style={[styles.syncBanner, failedCount > 0 && styles.syncBannerError]}>
+        {syncingCount > 0 && failedCount === 0
+          ? <ActivityIndicator size="small" color={colors.green} />
+          : <Icon name={failedCount > 0 ? 'alert-circle-outline' : 'cloud-upload-outline'} size={18}
+              color={failedCount > 0 ? colors.danger : colors.green} />}
+        <Text style={[styles.syncBannerText, failedCount > 0 && { color: colors.danger }]}>
+          {failedCount > 0
+            ? `${failedCount} giao dịch đồng bộ lỗi`
+            : syncingCount > 0
+              ? `Đang đồng bộ ${syncingCount + waitingCount} giao dịch…`
+              : `${waitingCount} giao dịch lưu máy · Chờ đồng bộ`}
+        </Text>
+        {failedCount > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => void retryFailedMutations()} style={styles.syncBannerAction}>
+            <Text style={[styles.syncBannerActionText, { color: colors.danger }]}>Thử lại</Text>
+          </Pressable>
+        ) : syncingCount === 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => void triggerSync()} style={styles.syncBannerAction}>
+            <Text style={styles.syncBannerActionText}>Đồng bộ</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    )}
+    {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
+  </>;
+
+  const pullRefresh = <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />;
+
   return <>
-    <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />}>
-      {tab === 'history' && <MonthControl month={month} change={setMonth} />}
-      <ErrorNote error={error ? message(error) : ''} />
-      {(failedCount > 0 || syncingCount > 0 || waitingCount > 0) && (
-        <View style={[styles.syncBanner, failedCount > 0 && styles.syncBannerError]}>
-          {syncingCount > 0 && failedCount === 0
-            ? <ActivityIndicator size="small" color={colors.green} />
-            : <Icon name={failedCount > 0 ? 'alert-circle-outline' : 'cloud-upload-outline'} size={18}
-                color={failedCount > 0 ? colors.danger : colors.green} />}
-          <Text style={[styles.syncBannerText, failedCount > 0 && { color: colors.danger }]}>
-            {failedCount > 0
-              ? `${failedCount} giao dịch đồng bộ lỗi`
-              : syncingCount > 0
-                ? `Đang đồng bộ ${syncingCount + waitingCount} giao dịch…`
-                : `${waitingCount} giao dịch lưu máy · Chờ đồng bộ`}
-          </Text>
-          {failedCount > 0 ? (
-            <Pressable accessibilityRole="button" onPress={() => void retryFailedMutations()} style={styles.syncBannerAction}>
-              <Text style={[styles.syncBannerActionText, { color: colors.danger }]}>Thử lại</Text>
-            </Pressable>
-          ) : syncingCount === 0 ? (
-            <Pressable accessibilityRole="button" onPress={() => void triggerSync()} style={styles.syncBannerAction}>
-              <Text style={styles.syncBannerActionText}>Đồng bộ</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
-      {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
-      {pending ? <Loading label="Đang tải dữ liệu…" /> : <FadeSlide key={tab} offset={8} style={styles.tabStage}>
-        {tab === 'overview' && <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
-          accounts={accountRows} categories={categoryRows} goHistory={() => changeTab('history')}
-          selectTransaction={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
-          addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
-          goAccounts={() => changeTab('accounts')} />}
-        {tab === 'accounts' && <AccountsView summary={summary.data} fund={fund}
-          addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
-          editAccount={owner ? row => setPanel({ type: 'resource', item: { type: 'account', row } }) : undefined}
-          accounts={accountRows} />}
-        {tab === 'history' && <>
+    <TabPane active={tab === 'overview'} mounted={tab === 'overview' || visited.overview}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        {sharedStatus}
+        {overviewPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
+            accounts={accountRows} categories={categoryRows} goHistory={() => changeTab('history')}
+            selectTransaction={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
+            addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
+            goAccounts={() => changeTab('accounts')} />
+        </View>}
+      </ScrollView>
+    </TabPane>
+    <TabPane active={tab === 'accounts'} mounted={tab === 'accounts' || visited.accounts}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        {sharedStatus}
+        {accountsPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <AccountsView summary={summary.data} fund={fund}
+            addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
+            editAccount={owner ? row => setPanel({ type: 'resource', item: { type: 'account', row } }) : undefined}
+            accounts={accountRows} />
+        </View>}
+      </ScrollView>
+    </TabPane>
+    <TabPane active={tab === 'history'} mounted={tab === 'history' || visited.history}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        <MonthControl month={month} change={setMonth} />
+        {sharedStatus}
+        {historyPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
           <Options label="Loại giao dịch" value={kind} onChange={value => { setKind(value); if (value === 'transfer') setCategoryFilter(''); }} options={[
             { value: '', label: 'Tất cả' }, { value: 'expense', label: 'Chi' }, { value: 'income', label: 'Thu' }, { value: 'transfer', label: 'Chuyển' },
           ]} />
@@ -498,24 +538,37 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
             select={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
             end={history.hasNextPage && <Action label="Tải thêm" tone="light" loading={history.isFetchingNextPage}
               onPress={() => void history.fetchNextPage()} />} />
-        </>}
-        {tab === 'report' && <Report monthly={monthly.data} summary={summary.data} recurring={recurring.data ?? []}
-          trend={[...trendMonths.map((trendMonth, index) => ({ month: trendMonth, data: previousMonths[index].data })),
-            { month, data: monthly.data }]}
-          monthControl={<MonthControl month={month} change={setMonth} />}
-          goAccounts={() => changeTab('accounts')}
-          selectMonth={setMonth}
-          selectCategory={id => {
-            if (!id) return;
-            setKind('expense');
-            setAccountFilter('');
-            setCategoryFilter(id);
-            changeTab('history');
-          }}
-          reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />}
-        {tab === 'settings' && <><Card><View style={styles.profileRow}><View style={styles.avatar}><Text style={styles.avatarText}>{profile.displayName.trim().charAt(0).toUpperCase()}</Text></View>
-          <View style={{ flex: 1 }}><Text style={styles.profileName}>{profile.displayName}</Text><Text style={styles.subtitle}>@{profile.username} · {roleLabel[fund.role]}</Text></View></View>
-          <Text style={styles.subtitle}>Quỹ đang xem: {fund.name}</Text></Card>
+        </View>}
+      </ScrollView>
+    </TabPane>
+    <TabPane active={tab === 'report'} mounted={tab === 'report' || visited.report}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        {sharedStatus}
+        {reportPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <Report monthly={monthly.data} summary={summary.data} recurring={recurring.data ?? []}
+            trend={[...trendMonths.map((trendMonth, index) => ({ month: trendMonth, data: previousMonths[index].data })),
+              { month, data: monthly.data }]}
+            monthControl={<MonthControl month={month} change={setMonth} />}
+            goAccounts={() => changeTab('accounts')}
+            selectMonth={setMonth}
+            selectCategory={id => {
+              if (!id) return;
+              setKind('expense');
+              setAccountFilter('');
+              setCategoryFilter(id);
+              changeTab('history');
+            }}
+            reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />
+        </View>}
+      </ScrollView>
+    </TabPane>
+    <TabPane active={tab === 'settings'} mounted={tab === 'settings' || visited.settings}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+        {sharedStatus}
+        {settingsPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <Card><View style={styles.profileRow}><View style={styles.avatar}><Text style={styles.avatarText}>{profile.displayName.trim().charAt(0).toUpperCase()}</Text></View>
+            <View style={{ flex: 1 }}><Text style={styles.profileName}>{profile.displayName}</Text><Text style={styles.subtitle}>@{profile.username} · {roleLabel[fund.role]}</Text></View></View>
+            <Text style={styles.subtitle}>Quỹ đang xem: {fund.name}</Text></Card>
           {Platform.OS === 'android' && <UpdateCard result={update} pending={updatePending} error={updateError} check={checkUpdate} />}
           <Card><SectionTitle>Thường dùng</SectionTitle><View style={styles.quickLinks}>
             <MotionPressable accessibilityRole="button" onPress={() => changeTab('history')} style={styles.quickLink} scaleTo={0.95}><Icon name="time-outline" size={25} /><Text style={styles.quickLabel}>Lịch sử</Text></MotionPressable>
@@ -523,13 +576,14 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
             <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={25} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
           </View></Card>
           <FundSettings fund={fund} accounts={accountRows} categories={categoryRows}
-          members={members.data ?? []} invitations={invitations.data ?? []}
-          editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
-          editCategory={row => setPanel({ type: 'resource', item: { type: 'category', row } })}
-          invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
-          revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} /></>}
-      </FadeSlide>}
-    </ScrollView>
+            members={members.data ?? []} invitations={invitations.data ?? []}
+            editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
+            editCategory={row => setPanel({ type: 'resource', item: { type: 'category', row } })}
+            invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
+            revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} />
+        </View>}
+      </ScrollView>
+    </TabPane>
     <FloatingDock tab={tab} changeTab={changeTab} canRecord={canRecord && activeAccount}
       hasUpdate={update?.status === 'update'} openEntry={() => setPanel({ type: 'entry' })} />
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
@@ -836,6 +890,8 @@ const styles = StyleSheet.create({
   fundRoleBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.light },
   fundRoleBadgePrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundRoleText: { fontSize: 11, fontWeight: '600', color: colors.muted },
+  fundEditBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  fundEditBtnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundSelectActions: { gap: 10, paddingTop: 4 },
   updateDot: { position: 'absolute', top: 6, right: 16, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.ink },
   syncIconBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassPillSurface },
