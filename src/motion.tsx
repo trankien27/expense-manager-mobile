@@ -153,21 +153,24 @@ export function AnimatedBar({ height, style }: { height: number; style?: StylePr
 }
 
 export function LiquidBackdrop() {
-  return <View pointerEvents="none" style={backdropStyles.layer}>
-    <View style={[backdropStyles.orb, backdropStyles.orbTopLeft]} />
-    <View style={[backdropStyles.orb, backdropStyles.orbMidRight]} />
-    <View style={[backdropStyles.orb, backdropStyles.orbBottomLeft]} />
-    <View style={[backdropStyles.orb, backdropStyles.orbBottomRight]} />
-  </View>;
+  return null;
 }
 
-export function LaunchScreen({ label }: { label: string }) {
+export function LaunchScreen({ label, delayMs = 0 }: { label: string; delayMs?: number }) {
   const reduced = useReduceMotion();
+  const [visible, setVisible] = useState(delayMs === 0);
   const [opacity] = useState(() => new Animated.Value(reduced ? 1 : 0));
-  const [scale] = useState(() => new Animated.Value(reduced ? 1 : 0.88));
+  const [scale] = useState(() => new Animated.Value(reduced ? 1 : 0.94));
   const [pulse] = useState(() => new Animated.Value(0.55));
 
   useEffect(() => {
+    if (delayMs <= 0) return;
+    const timer = setTimeout(() => setVisible(true), delayMs);
+    return () => clearTimeout(timer);
+  }, [delayMs]);
+
+  useEffect(() => {
+    if (!visible) return;
     if (reduced) {
       opacity.setValue(1);
       scale.setValue(1);
@@ -175,8 +178,8 @@ export function LaunchScreen({ label }: { label: string }) {
       return;
     }
     Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: motion.duration.launch, easing: motion.ease, useNativeDriver: true }),
-      Animated.spring(scale, { toValue: 1, tension: 170, friction: 16, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: motion.duration.normal, easing: motion.ease, useNativeDriver: true }),
+      Animated.spring(scale, { toValue: 1, ...motion.liquidSpring }),
     ]).start();
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
@@ -184,44 +187,36 @@ export function LaunchScreen({ label }: { label: string }) {
     ]));
     loop.start();
     return () => loop.stop();
-  }, [opacity, pulse, reduced, scale]);
+  }, [opacity, pulse, reduced, scale, visible]);
 
   return <View style={launchStyles.backdrop}>
-    <Animated.View style={[launchStyles.center, { opacity, transform: [{ scale }] }]}>
+    <LiquidBackdrop />
+    {visible && <Animated.View style={[launchStyles.center, { opacity, transform: [{ scale }] }]}>
       <View style={launchStyles.logoFrame}>
         <Image source={require('../assets/icon.png')} style={launchStyles.logo} accessibilityLabel="Chi tiêu gia đình" />
       </View>
       <Text style={launchStyles.title}>Chi tiêu gia đình</Text>
       <Animated.Text style={[launchStyles.subtitle, { opacity: pulse }]}>{label}</Animated.Text>
-    </Animated.View>
+    </Animated.View>}
   </View>;
 }
 
-const backdropStyles = StyleSheet.create({
-  layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden' },
-  orb: { position: 'absolute', borderRadius: 999 },
-  orbTopLeft: { width: 260, height: 260, top: -70, left: -70, backgroundColor: 'rgba(255, 255, 255, 0.92)' },
-  orbMidRight: { width: 280, height: 280, top: 150, right: -110, backgroundColor: 'rgba(161, 161, 170, 0.24)' },
-  orbBottomLeft: { width: 240, height: 240, bottom: 90, left: -90, backgroundColor: 'rgba(24, 24, 27, 0.08)' },
-  orbBottomRight: { width: 250, height: 250, bottom: -60, right: -50, backgroundColor: 'rgba(255, 255, 255, 0.85)' },
-});
-
 const launchStyles = StyleSheet.create({
   backdrop: {
-    flex: 1, backgroundColor: '#09090b', alignItems: 'center', justifyContent: 'center', padding: 24,
+    flex: 1, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', padding: 24,
   },
-  center: { alignItems: 'center', gap: 14 },
+  center: { alignItems: 'center', gap: 14, zIndex: 1 },
   logoFrame: {
-    width: 88, height: 88, borderRadius: 26, backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.28)',
+    width: 88, height: 88, borderRadius: 26, backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.09)',
     alignItems: 'center', justifyContent: 'center', padding: 8,
     ...(Platform.select({
-      ios: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
-      android: { elevation: 8 },
-      default: { boxShadow: '0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.3)' },
+      ios: { shadowColor: '#09090b', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+      android: { elevation: 4 },
+      default: { boxShadow: '0 10px 28px rgba(9, 9, 11, 0.08), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
     }) ?? {}),
   },
   logo: { width: 70, height: 70, borderRadius: 18 },
-  title: { fontSize: 24, fontWeight: '700', color: '#ffffff', letterSpacing: -0.6 },
-  subtitle: { fontSize: 13, color: '#a1a1aa', fontWeight: '500' },
+  title: { fontSize: 24, fontWeight: '700', color: '#09090b', letterSpacing: -0.6 },
+  subtitle: { fontSize: 13, color: '#52525b', fontWeight: '500' },
 });

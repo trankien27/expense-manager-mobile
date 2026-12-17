@@ -25,9 +25,10 @@ import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
-const dockTabs: ReadonlyArray<{ id: Exclude<Tab, 'history'>; label: string; icon: IconName }> = [
+const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: string; icon: IconName }> = [
   { id: 'overview', label: 'Tổng quan', icon: 'home-outline' },
   { id: 'accounts', label: 'Ví', icon: 'wallet-outline' },
+  { id: 'entry', label: 'Ghi chép', icon: 'add' },
   { id: 'report', label: 'Báo cáo', icon: 'pie-chart-outline' },
   { id: 'settings', label: 'Khác', icon: 'grid-outline' },
 ];
@@ -113,9 +114,9 @@ export default function App() {
     });
   }, []);
   return <SafeAreaProvider><QueryClientProvider client={queryClient}>
-    <SafeAreaView style={[styles.safe, !localReady && styles.safeLaunch]}>
-      <StatusBar style={localReady ? 'dark' : 'light'} />
-      {localReady ? <Session /> : <LaunchScreen label="Đang mở dữ liệu đã lưu…" />}
+    <SafeAreaView style={styles.safe}>
+      <StatusBar style="dark" />
+      {localReady ? <Session /> : <LaunchScreen label="Đang mở dữ liệu đã lưu…" delayMs={160} />}
     </SafeAreaView>
   </QueryClientProvider></SafeAreaProvider>;
 }
@@ -144,7 +145,7 @@ function Session() {
     client.removeQueries({ predicate: query => query.queryKey[0] !== 'profile' });
     client.setQueryData(['profile'], value);
   }
-  if (profile.isPending) return <LaunchScreen label="Đang kiểm tra phiên…" />;
+  if (profile.isPending) return <LaunchScreen label="Đang kiểm tra phiên…" delayMs={160} />;
   if (profile.isError) return <View style={styles.center}><ErrorNote error={message(profile.error)} />
     <Action label="Thử lại" onPress={() => void profile.refetch()} /></View>;
   if (!profile.data) return <SessionScreen onLogin={setProfile} />;
@@ -583,9 +584,9 @@ function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
 }) {
   const reduced = useReduceMotion();
   const [innerWidth, setInnerWidth] = useState(0);
-  const activeIndex = dockTabs.findIndex(item => item.id === tab);
+  const activeIndex = dockItems.findIndex(item => item.id === tab);
   const [pillX] = useState(() => new Animated.Value(0));
-  const slotWidth = innerWidth > 0 ? innerWidth / dockTabs.length : 0;
+  const slotWidth = innerWidth > 0 ? innerWidth / dockItems.length : 0;
 
   useEffect(() => {
     if (slotWidth <= 0 || activeIndex < 0) return;
@@ -604,10 +605,20 @@ function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
           <Animated.View pointerEvents="none"
             style={[styles.dockPill, { width: slotWidth, transform: [{ translateX: pillX }] }]} />
         )}
-        {dockTabs.map(item => {
-          const selected = item.id === tab;
-          return <MotionPressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label}
-            accessibilityState={{ selected }} onPress={() => changeTab(item.id)}
+        {dockItems.map(item => {
+          if (item.id === 'entry') {
+            return <MotionPressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
+              accessibilityState={{ disabled: !canRecord }} disabled={!canRecord}
+              onPress={openEntry} scaleTo={0.9} style={[styles.dockItem, !canRecord && { opacity: 0.35 }]}>
+              <View style={styles.dockCenterPlus}>
+                <Icon name="add" size={24} color={colors.white} />
+              </View>
+            </MotionPressable>;
+          }
+          const tabId = item.id;
+          const selected = tabId === tab;
+          return <MotionPressable key={tabId} accessibilityRole="tab" accessibilityLabel={item.label}
+            accessibilityState={{ selected }} onPress={() => changeTab(tabId)}
             scaleTo={0.94} style={styles.dockItem}>
             <Icon name={item.icon} size={20} color={selected ? colors.white : colors.muted} />
             {item.id === 'settings' && hasUpdate && <View style={styles.updateDot} />}
@@ -616,11 +627,6 @@ function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
         })}
       </View>
     </View>
-    <MotionPressable accessibilityRole="button" accessibilityLabel="Ghi chép"
-      accessibilityState={{ disabled: !canRecord }} disabled={!canRecord}
-      onPress={openEntry} scaleTo={0.9} style={[styles.dockFab, !canRecord && { opacity: 0.35 }]}>
-      <Icon name="add" size={26} color={colors.white} />
-    </MotionPressable>
   </View>;
 }
 
@@ -797,14 +803,14 @@ const styles = StyleSheet.create({
   updateProgressFill: { height: 7, backgroundColor: colors.ink },
   newBadge: { backgroundColor: colors.ink, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   newBadgeText: { color: colors.white, fontSize: 11, fontWeight: '600' },
-  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10, zIndex: 15 },
-  dockBar: { flex: 1, borderRadius: 30, padding: 5, ...glassPillSurface },
+  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, zIndex: 15 },
+  dockBar: { borderRadius: 30, padding: 5, ...glassPillSurface },
   dockInner: { flexDirection: 'row', alignItems: 'center', position: 'relative' },
   dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.ink },
   dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
+  dockCenterPlus: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
   dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
   dockLabelActive: { color: colors.white, fontWeight: '700' },
-  dockFab: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
     gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, ...glassPillSurface },
   activeFilterText: { fontSize: 13, fontWeight: '600', color: colors.ink },

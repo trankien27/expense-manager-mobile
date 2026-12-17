@@ -12,19 +12,19 @@ import { minTouch, radius, space, typeSize } from './design';
 import { FadeSlide, MotionPressable } from './motion';
 
 export const colors = {
-  ink: '#09090b', muted: '#52525b', paper: '#eceef2', white: '#ffffff', green: '#09090b',
-  deep: '#09090b', light: 'rgba(9, 9, 11, 0.06)', border: 'rgba(9, 9, 11, 0.12)',
-  hairline: 'rgba(9, 9, 11, 0.08)', amber: '#3f3f46', danger: '#18181b', income: '#09090b',
+  ink: '#09090b', muted: '#52525b', paper: '#ffffff', white: '#ffffff', green: '#09090b',
+  deep: '#09090b', light: 'rgba(9, 9, 11, 0.05)', border: 'rgba(9, 9, 11, 0.10)',
+  hairline: 'rgba(9, 9, 11, 0.07)', amber: '#3f3f46', danger: '#18181b', income: '#09090b',
 };
 export const cardShadow = Platform.select({
-  ios: { shadowColor: '#09090b', shadowOpacity: 0.07, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
-  android: { elevation: 3 },
-  default: { boxShadow: '0 10px 30px rgba(9, 9, 11, 0.06), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
+  ios: { shadowColor: '#09090b', shadowOpacity: 0.06, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  android: { elevation: 2 },
+  default: { boxShadow: '0 8px 26px rgba(9, 9, 11, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95)' },
 }) ?? {};
 export const glassSurface = {
-  backgroundColor: 'rgba(255, 255, 255, 0.74)',
+  backgroundColor: 'rgba(255, 255, 255, 0.86)',
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.9)',
+  borderColor: 'rgba(9, 9, 11, 0.08)',
   ...cardShadow,
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(24px) saturate(140%)' } as object) : {}),
 };
@@ -40,13 +40,13 @@ export const glassDarkSurface = {
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(26px)' } as object) : {}),
 };
 export const glassPillSurface = {
-  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  backgroundColor: 'rgba(255, 255, 255, 0.88)',
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.92)',
+  borderColor: 'rgba(9, 9, 11, 0.09)',
   ...(Platform.select({
     ios: { shadowColor: '#09090b', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 } },
     android: { elevation: 4 },
-    default: { boxShadow: '0 8px 24px rgba(9, 9, 11, 0.09), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
+    default: { boxShadow: '0 8px 24px rgba(9, 9, 11, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95)' },
   }) ?? {}),
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(28px) saturate(160%)' } as object) : {}),
 };
