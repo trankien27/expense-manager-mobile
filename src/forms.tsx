@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api } from './api';
 import { saveTransactionLocal } from './sync';
-import { CategoryIcon, categoryPresets } from './category-icons';
-import { accountLabel, formatMoney, kindLabel, message, parseAmount, shiftDay, today } from './domain';
+import { CategoryIcon, categoryPresets, suggestParentName } from './category-icons';
+import { accountLabel, categoryFullName, formatMoney, kindLabel, message, parseAmount, shiftDay, today } from './domain';
 import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction } from './domain';
 import { radius, space } from './design';
 import { FadeSlide, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './motion';
@@ -52,10 +52,45 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
     usage.set(row.categoryId, (usage.get(row.categoryId) ?? 0) + 1);
   const availableCategories = categories.filter(row => row.kind === kind && (!row.archivedAt || row.id === previous?.categoryId))
     .sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0));
+  const categoryById = new Map(categories.map(row => [row.id, row]));
+  const parentNameOf = (row: Category) => row.parentId ? categoryById.get(row.parentId)?.name : undefined;
   const searchKey = normalizeSearch(categorySearch);
-  const visibleCategories = showAllCategories
-    ? (searchKey ? availableCategories.filter(row => normalizeSearch(row.name).includes(searchKey)) : availableCategories)
-    : availableCategories.slice(0, collapsedLimit);
+  const filteredCategories = searchKey
+    ? availableCategories.filter(row => {
+      const parentName = parentNameOf(row);
+      return normalizeSearch(row.name).includes(searchKey) || Boolean(parentName && normalizeSearch(parentName).includes(searchKey));
+    })
+    : availableCategories;
+  const visibleCategories = showAllCategories ? filteredCategories : availableCategories.slice(0, collapsedLimit);
+  const groupedCategories = (() => {
+    const groups: { parent: Category; children: Category[] }[] = [];
+    const byParent = new Map<string, Category[]>();
+    const roots: Category[] = [];
+    const filteredIds = new Set(filteredCategories.map(row => row.id));
+    for (const row of filteredCategories) {
+      if (row.parentId && categoryById.has(row.parentId)) {
+        const list = byParent.get(row.parentId) ?? [];
+        list.push(row);
+        byParent.set(row.parentId, list);
+      } else {
+        roots.push(row);
+      }
+    }
+    for (const rootCat of roots) {
+      groups.push({ parent: rootCat, children: byParent.get(rootCat.id) ?? [] });
+      byParent.delete(rootCat.id);
+    }
+    for (const [parentId, children] of byParent.entries()) {
+      const parent = categoryById.get(parentId);
+      if (parent && !filteredIds.has(parentId)) {
+        groups.push({ parent, children });
+      } else {
+        for (const child of children) groups.push({ parent: child, children: [] });
+      }
+    }
+    return groups;
+  })();
+  const selectedCategory = availableCategories.find(row => row.id === category);
   const amountColor = kind === 'income' ? colors.income : kind === 'transfer' ? colors.green : colors.danger;
   const todayDate = today();
   const yesterdayDate = shiftDay(todayDate, -1);
@@ -217,11 +252,11 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           </MotionPressable>
           {kind !== 'transfer' && <View style={formStyles.categoryCard}>
             <View style={formStyles.categoryTop}><View style={formStyles.categoryPreview}>
-              {category ? <CategoryIcon name={availableCategories.find(row => row.id === category)?.name ?? ''}
+              {selectedCategory ? <CategoryIcon name={selectedCategory.name}
                 kind={kind === 'income' ? 'income' : 'expense'} size={35} />
                 : <View style={formStyles.categoryIcon}><Icon name="add" size={23} color={colors.muted} /></View>}
               <Text style={formStyles.categoryPrompt} numberOfLines={1}>
-                {availableCategories.find(row => row.id === category)?.name ?? 'Chọn hạng mục'}</Text></View>
+                {selectedCategory ? categoryFullName(selectedCategory, categories) : 'Chọn hạng mục'}</Text></View>
               <Pressable accessibilityRole="button" onPress={() => { setShowAllCategories(!showAllCategories); setCategorySearch(''); }} style={formStyles.textButton}>
                 <Text style={formStyles.showAll}>{showAllCategories ? 'Thu gọn' : 'Tất cả  ›'}</Text></Pressable></View>
             <View style={formStyles.categoryDivider} />
@@ -235,27 +270,64 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                 onPress={() => setCategorySearch('')} style={formStyles.clearSearch}>
                 <Icon name="close-circle" size={18} color={colors.muted} /></Pressable>}
             </View>}
-            <View style={formStyles.categoryGrid}>
-              {visibleCategories.map(row =>
-                <MotionPressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: category === row.id }}
+            {showAllCategories ? <View style={formStyles.categoryGroupList}>
+              {groupedCategories.map(({ parent, children }) => {
+                const parentSelectable = availableCategories.some(item => item.id === parent.id);
+                const parentSelected = category === parent.id;
+                return <View key={parent.id} style={formStyles.categoryGroup}>
+                  <MotionPressable accessibilityRole="button" accessibilityState={{ selected: parentSelected }}
+                    disabled={!parentSelectable} onPress={() => chooseCategory(parent.id)} scaleTo={0.98}
+                    style={[formStyles.categoryParentRow, parentSelected && formStyles.categoryParentRowSelected]}>
+                    <CategoryIcon name={parent.name} kind={kind === 'income' ? 'income' : 'expense'} size={30} />
+                    <Text numberOfLines={1} style={[formStyles.categoryParentName, parentSelected && { color: colors.white }]}>{parent.name}</Text>
+                    {children.length > 0 && <Text style={[formStyles.categoryParentCount, parentSelected && { color: 'rgba(255,255,255,0.72)' }]}>
+                      {children.length} mục con
+                    </Text>}
+                    {parentSelected && <Icon name="checkmark" size={16} color={colors.white} />}
+                  </MotionPressable>
+                  {children.length > 0 && <View style={formStyles.categoryChildGrid}>
+                    {children.map(child => {
+                      const childSelected = category === child.id;
+                      return <MotionPressable key={child.id} accessibilityRole="button" accessibilityState={{ selected: childSelected }}
+                        onPress={() => chooseCategory(child.id)} scaleTo={0.95}
+                        style={[formStyles.categoryChildChip, childSelected && formStyles.categoryChildChipSelected]}>
+                        <Text numberOfLines={1} style={[formStyles.categoryChildText, childSelected && formStyles.categoryChildTextSelected]}>
+                          {child.name}
+                        </Text>
+                      </MotionPressable>;
+                    })}
+                  </View>}
+                </View>;
+              })}
+              {owner && <MotionPressable accessibilityRole="button" accessibilityLabel="Thêm danh mục mới"
+                onPress={() => { setKeypadOpen(false); setAddingCategory(true); }} scaleTo={0.97} style={formStyles.categoryAddBar}>
+                <Icon name="add-circle-outline" size={18} color={colors.ink} />
+                <Text style={formStyles.categoryAddBarText}>Thêm danh mục mới</Text>
+              </MotionPressable>}
+            </View> : <View style={formStyles.categoryGrid}>
+              {visibleCategories.map(row => {
+                const parentLabel = parentNameOf(row);
+                return <MotionPressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: category === row.id }}
                   onPress={() => chooseCategory(row.id)} scaleTo={0.93} style={formStyles.categoryItem}>
                   <View style={[formStyles.categoryIconWrap, category === row.id && formStyles.categorySelected]}>
                     <CategoryIcon name={row.name} kind={kind === 'income' ? 'income' : 'expense'} size={35} />
                     {(usage.get(row.id) ?? 0) > 0 && <View style={formStyles.favoriteStar}><Icon name="star" size={13} color={colors.green} /></View>}
                   </View>
                   <Text numberOfLines={1} style={[formStyles.categoryName, category === row.id && { color: colors.green }]}>{row.name}</Text>
-                </MotionPressable>)}
+                  {parentLabel && <Text numberOfLines={1} style={formStyles.categorySubName}>{parentLabel}</Text>}
+                </MotionPressable>;
+              })}
               {owner && <MotionPressable accessibilityRole="button" accessibilityLabel="Thêm danh mục mới"
                 onPress={() => { setKeypadOpen(false); setAddingCategory(true); }} scaleTo={0.93} style={formStyles.categoryItem}>
                 <View style={formStyles.categoryAddIcon}><Icon name="add" size={22} color={colors.green} /></View>
                 <Text numberOfLines={1} style={[formStyles.categoryName, { color: colors.green }]}>Thêm mới</Text>
               </MotionPressable>}
-            </View>
+            </View>}
             {showAllCategories && Boolean(searchKey) && visibleCategories.length === 0 &&
               <Text style={formStyles.searchEmpty}>Không tìm thấy danh mục phù hợp.</Text>}
             {suggestion && <Pressable accessibilityRole="button" onPress={() => chooseCategory(suggestion.id)} style={formStyles.suggestion}>
               <Icon name="sparkles-outline" size={16} /><Text style={formStyles.suggestionText}>
-                {autoFilled ? `Đã điền theo lịch sử · ${suggestion.name}` : `Gợi ý theo lịch sử · ${suggestion.name}`}</Text>
+                {autoFilled ? `Đã điền theo lịch sử · ${categoryFullName(suggestion, categories)}` : `Gợi ý theo lịch sử · ${categoryFullName(suggestion, categories)}`}</Text>
             </Pressable>}
           </View>}
           <View style={[formStyles.noteCard, noteFocused && formStyles.noteCardFocused]}>
@@ -310,11 +382,24 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
   fund: Fund; kind: 'income' | 'expense'; categories: Category[]; close: () => void; created: (row: Category) => void;
 }) {
   const [name, setName] = useState('');
+  const [parentId, setParentId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showAllPresets, setShowAllPresets] = useState(false);
+  const parentOptions = categories.filter(row => row.kind === kind && !row.parentId && !row.archivedAt);
   const presets = categoryPresets.filter(preset => preset.kind === kind && !categories.some(existing =>
     existing.kind === kind && existing.name.trim().toLocaleLowerCase('vi') === preset.name.toLocaleLowerCase('vi')));
+
+  function pickPreset(preset: typeof categoryPresets[number]) {
+    setName(preset.name);
+    const targetParent = preset.parentName ?? suggestParentName(preset.name, kind);
+    if (targetParent) {
+      const matched = parentOptions.find(row => row.name.trim().toLocaleLowerCase('vi') === targetParent.toLocaleLowerCase('vi'));
+      setParentId(matched?.id ?? '');
+    } else {
+      setParentId('');
+    }
+  }
 
   async function save() {
     if (!name.trim()) {
@@ -324,7 +409,9 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
     setError('');
     setBusy(true);
     try {
-      const row = await api<Category>(`/funds/${fund.id}/categories`, 'POST', { name: name.trim(), kind, archived: false });
+      const row = await api<Category>(`/funds/${fund.id}/categories`, 'POST', {
+        name: name.trim(), kind, parentId: parentId || null, archived: false,
+      });
       created(row);
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
@@ -346,13 +433,15 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
               <Text style={formStyles.showAll}>{showAllPresets ? 'Thu gọn' : 'Tất cả ›'}</Text></Pressable>}</View>
           <View style={formStyles.presetGrid}>{presets.slice(0, showAllPresets ? undefined : 6).map(preset =>
             <Pressable key={preset.name} accessibilityRole="button" accessibilityLabel={`Chọn ${preset.name}`}
-              accessibilityState={{ selected: name === preset.name }} onPress={() => setName(preset.name)}
+              accessibilityState={{ selected: name === preset.name }} onPress={() => pickPreset(preset)}
               style={[formStyles.presetTile, name === preset.name && formStyles.presetTileSelected]}>
               <CategoryIcon name={preset.name} kind={preset.kind} size={38} />
               <Text numberOfLines={2} style={formStyles.presetLabel}>{preset.name}</Text>
             </Pressable>)}</View>
         </View>}
         <Field label="Tên danh mục" value={name} onChangeText={setName} maxLength={100} placeholder="Ví dụ Quà tặng, Thú cưng…" />
+        {parentOptions.length > 0 && <Options label="Thuộc nhóm (tùy chọn)" value={parentId} onChange={setParentId}
+          options={[{ value: '', label: 'Là nhóm chính' }, ...parentOptions.map(row => ({ value: row.id, label: row.name }))]} />}
         {Boolean(name.trim()) && <View style={formStyles.categoryPreview}>
           <CategoryIcon name={name} kind={kind} size={34} />
           <Text style={{ color: colors.muted, fontSize: 12 }}>Biểu tượng của danh mục này</Text></View>}
@@ -365,7 +454,7 @@ function QuickCategoryForm({ fund, kind, categories, close, created }: {
 }
 
 const formStyles = StyleSheet.create({
-  entryOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, backgroundColor: colors.paper },
+  entryOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 12, backgroundColor: colors.paper },
   entryPage: { flex: 1, backgroundColor: colors.paper },
   entryHeader: { minHeight: 62, paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 2 },
   headerSide: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
@@ -378,7 +467,7 @@ const formStyles = StyleSheet.create({
   kindMenuItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   kindMenuText: { color: colors.ink, fontSize: 15, fontWeight: '600' },
   entryBody: { flex: 1, zIndex: 1 },
-  entryScroll: { padding: 16, paddingTop: 6, paddingBottom: 24, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  entryScroll: { padding: 16, paddingTop: 6, paddingBottom: 108, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
   kindSwitch: { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 16, backgroundColor: colors.light },
   kindOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12 },
   kindSelected: { backgroundColor: colors.white },
@@ -414,6 +503,20 @@ const formStyles = StyleSheet.create({
   categoryAddIcon: { width: 39, height: 39, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.ink,
     backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   categoryName: { color: colors.ink, fontSize: 11, fontWeight: '500', textAlign: 'center' },
+  categorySubName: { color: colors.muted, fontSize: 9, textAlign: 'center' },
+  categoryGroupList: { gap: 10 },
+  categoryGroup: { gap: 6 },
+  categoryParentRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 14, backgroundColor: colors.light },
+  categoryParentRowSelected: { backgroundColor: colors.ink },
+  categoryParentName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '700' },
+  categoryParentCount: { color: colors.muted, fontSize: 11, fontWeight: '500' },
+  categoryChildGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingLeft: 14 },
+  categoryChildChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  categoryChildChipSelected: { borderColor: colors.ink, backgroundColor: colors.ink },
+  categoryChildText: { color: colors.ink, fontSize: 12, fontWeight: '500' },
+  categoryChildTextSelected: { color: colors.white, fontWeight: '600' },
+  categoryAddBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.ink, backgroundColor: colors.light },
+  categoryAddBarText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   detailCard: { borderRadius: 24, padding: space.md, gap: space.sm, ...glassSurface },
   quickDates: { flexDirection: 'row', gap: space.xs },
   quickDateChip: { minHeight: 38, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border,
@@ -433,8 +536,8 @@ const formStyles = StyleSheet.create({
   quickHeader: { minHeight: 56, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     borderBottomWidth: 1, borderBottomColor: colors.hairline, backgroundColor: colors.paper },
   quickTitle: { flex: 1, fontSize: 18, fontWeight: '700', color: colors.ink, textAlign: 'center' },
-  quickBody: { padding: 16, paddingBottom: 32, gap: 16, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  keypad: { marginHorizontal: 12, marginBottom: 10, borderRadius: 24, padding: 6, ...glassPillSurface },
+  quickBody: { padding: 16, paddingBottom: 108, gap: 16, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  keypad: { marginHorizontal: 12, marginBottom: 88, borderRadius: 24, padding: 6, ...glassPillSurface },
   keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   key: { width: '24%', flexGrow: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: colors.light },
   keyText: { color: colors.ink, fontSize: 20, fontWeight: '600' },
@@ -461,8 +564,10 @@ export function ResourceForm({ fund, item, categories = [], close, saved }: {
 }) {
   const row = item.row;
   const account = item.type === 'account' ? item.row : undefined;
+  const categoryRow = item.type === 'category' ? item.row : undefined;
   const [name, setName] = useState(row?.name ?? '');
   const [kind, setKind] = useState<string>(row?.kind ?? (item.type === 'account' ? 'cash' : 'expense'));
+  const [parentId, setParentId] = useState(categoryRow?.parentId ?? '');
   const [opening, setOpening] = useState(account?.openingBalance ?? '0');
   const [openingOn, setOpeningOn] = useState(account?.openingOn ?? today());
   const [archived, setArchived] = useState(Boolean(row?.archivedAt));
@@ -470,6 +575,12 @@ export function ResourceForm({ fund, item, categories = [], close, saved }: {
   const [error, setError] = useState('');
   const [showAllPresets, setShowAllPresets] = useState(false);
   const subject = item.type === 'account' ? 'nguồn tiền' : 'danh mục';
+  const childCount = item.type === 'category' && categoryRow
+    ? categories.filter(existing => existing.parentId === categoryRow.id).length
+    : 0;
+  const parentOptions = item.type === 'category'
+    ? categories.filter(existing => existing.kind === kind && !existing.parentId && existing.id !== categoryRow?.id && (!existing.archivedAt || existing.id === parentId))
+    : [];
   const presets = item.type === 'category' && !row
     ? categoryPresets.filter(preset => preset.kind === kind && !categories.some(existing =>
       existing.kind === kind && existing.name.trim().toLocaleLowerCase('vi') === preset.name.toLocaleLowerCase('vi')))
@@ -485,27 +596,46 @@ export function ResourceForm({ fund, item, categories = [], close, saved }: {
     try {
       const resource = item.type === 'account' ? 'accounts' : 'categories';
       const base = `/funds/${fund.id}/${resource}`;
-      const payload = item.type === 'account' ? { name, kind, openingBalance, openingOn, archived } : { name, kind, archived };
+      const payload = item.type === 'account'
+        ? { name, kind, openingBalance, openingOn, archived }
+        : row
+          ? { name, kind, archived, parentId: parentId || null, clearParent: !parentId }
+          : { name, kind, parentId: parentId || null, archived };
       await api(row ? `${base}/${row.id}` : base, row ? 'PATCH' : 'POST', payload);
       saved();
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
   return <Sheet title={`${row ? 'Sửa' : 'Thêm'} ${subject}`} close={close} busy={busy}>
-    {item.type === 'category' && !row && <Options label="Loại" value={kind} onChange={value => { setKind(value); setShowAllPresets(false); }} options={categoriesByKind} />}
+    {item.type === 'category' && !row && <Options label="Loại" value={kind} onChange={value => { setKind(value); setParentId(''); setShowAllPresets(false); }} options={categoriesByKind} />}
     {item.type === 'category' && !row && presets.length > 0 && <View style={formStyles.presetSection}>
       <View style={formStyles.presetHeader}><Text style={formStyles.sectionTitle}>Chọn nhanh danh mục</Text>
         {presets.length > 6 && <Pressable accessibilityRole="button" onPress={() => setShowAllPresets(!showAllPresets)} style={formStyles.textButton}>
           <Text style={formStyles.showAll}>{showAllPresets ? 'Thu gọn' : 'Tất cả ›'}</Text></Pressable>}</View>
       <View style={formStyles.presetGrid}>{presets.slice(0, showAllPresets ? undefined : 6).map(preset =>
         <Pressable key={preset.name} accessibilityRole="button" accessibilityLabel={`Chọn ${preset.name}`}
-          accessibilityState={{ selected: name === preset.name }} onPress={() => setName(preset.name)}
+          accessibilityState={{ selected: name === preset.name }} onPress={() => {
+            setName(preset.name);
+            const targetParent = preset.parentName ?? suggestParentName(preset.name, kind === 'income' ? 'income' : 'expense');
+            if (targetParent) {
+              const matched = parentOptions.find(existing => existing.name.trim().toLocaleLowerCase('vi') === targetParent.toLocaleLowerCase('vi'));
+              setParentId(matched?.id ?? '');
+            } else {
+              setParentId('');
+            }
+          }}
           style={[formStyles.presetTile, name === preset.name && formStyles.presetTileSelected]}>
           <CategoryIcon name={preset.name} kind={preset.kind} size={38} />
           <Text numberOfLines={2} style={formStyles.presetLabel}>{preset.name}</Text>
         </Pressable>)}</View>
     </View>}
     <Field label="Tên" value={name} onChangeText={setName} maxLength={100} />
+    {item.type === 'category' && (childCount > 0
+      ? <Text style={{ color: colors.muted, fontSize: 13 }}>Đang là nhóm chính ({childCount} mục con).</Text>
+      : parentOptions.length > 0
+        ? <Options label="Thuộc nhóm" value={parentId} onChange={setParentId}
+            options={[{ value: '', label: 'Là nhóm chính' }, ...parentOptions.map(existing => ({ value: existing.id, label: existing.name }))]} />
+        : null)}
     {item.type === 'category' && Boolean(name.trim()) && <View style={formStyles.categoryPreview}>
       <CategoryIcon name={name} kind={kind === 'income' ? 'income' : 'expense'} size={34} />
       <Text style={{ color: colors.muted, fontSize: 12 }}>Biểu tượng của danh mục này</Text></View>}

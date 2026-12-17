@@ -67,7 +67,7 @@ function reduceFundMutations(mutations: PendingMutation[]): Map<string, Effectiv
   return map;
 }
 
-function matchesTransactionQuery(tx: Transaction, params: URLSearchParams): boolean {
+function matchesTransactionQuery(tx: Transaction, params: URLSearchParams, categories: Category[] | undefined): boolean {
   const month = params.get('month');
   if (month && !tx.occurredOn.startsWith(month)) return false;
   const kind = params.get('kind');
@@ -75,11 +75,25 @@ function matchesTransactionQuery(tx: Transaction, params: URLSearchParams): bool
   const accountId = params.get('accountId');
   if (accountId && tx.accountId !== accountId && tx.targetAccountId !== accountId) return false;
   const categoryId = params.get('categoryId');
-  if (categoryId && tx.categoryId !== categoryId) return false;
+  if (categoryId) {
+    if (params.get('includeChildren') === 'true') {
+      const childIds = new Set(
+        (categories ?? []).filter(c => c.parentId === categoryId).map(c => c.id),
+      );
+      if (tx.categoryId !== categoryId && (!tx.categoryId || !childIds.has(tx.categoryId))) return false;
+    } else if (tx.categoryId !== categoryId) {
+      return false;
+    }
+  }
   return true;
 }
 
-function applyTransactionPageOverlay(page: TransactionPage, queryString: string, changes: Map<string, EffectiveChange>): TransactionPage {
+function applyTransactionPageOverlay(
+  page: TransactionPage,
+  queryString: string,
+  changes: Map<string, EffectiveChange>,
+  categories: Category[] | undefined,
+): TransactionPage {
   if (changes.size === 0) return page;
   const params = new URLSearchParams(queryString);
   const affectedIds = new Set<string>();
@@ -93,7 +107,7 @@ function applyTransactionPageOverlay(page: TransactionPage, queryString: string,
   }
   const added: { tx: Transaction; createdAt: number }[] = [];
   for (const change of changes.values()) {
-    if (change.current && matchesTransactionQuery(change.current, params)) {
+    if (change.current && matchesTransactionQuery(change.current, params, categories)) {
       added.push({ tx: change.current, createdAt: change.createdAt });
     }
   }
@@ -187,18 +201,21 @@ function applyMonthlyOverlay(
   if (changes.size === 0) return monthly;
   let income = BigInt(monthly.totalIncome);
   let expense = BigInt(monthly.totalExpense);
-  const byCategory = new Map<string, { categoryId: string | null; name: string; amount: bigint }>();
+  const byCategory = new Map<string, { categoryId: string | null; parentId: string | null; name: string; amount: bigint }>();
   for (const row of monthly.expenseByCategory) {
+    const matched = row.categoryId ? categories?.find(c => c.id === row.categoryId) : undefined;
     byCategory.set(row.categoryId ?? '__none__', {
       categoryId: row.categoryId,
+      parentId: row.parentId ?? matched?.parentId ?? null,
       name: row.name,
       amount: BigInt(row.amount),
     });
   }
 
-  const categoryName = (id: string | null) => {
-    if (!id) return 'Không phân loại';
-    return categories?.find(c => c.id === id)?.name ?? 'Không phân loại';
+  const categoryInfo = (id: string | null) => {
+    if (!id) return { name: 'Không phân loại', parentId: null as string | null };
+    const found = categories?.find(c => c.id === id);
+    return { name: found?.name ?? 'Không phân loại', parentId: found?.parentId ?? null };
   };
 
   const applyTx = (tx: Transaction, sign: 1n | -1n) => {
@@ -213,7 +230,8 @@ function applyMonthlyOverlay(
       if (existing) {
         existing.amount += amount;
       } else {
-        byCategory.set(key, { categoryId: tx.categoryId, name: categoryName(tx.categoryId), amount });
+        const info = categoryInfo(tx.categoryId);
+        byCategory.set(key, { categoryId: tx.categoryId, parentId: info.parentId, name: info.name, amount });
       }
     }
   };
@@ -226,7 +244,7 @@ function applyMonthlyOverlay(
   const expenseByCategory = Array.from(byCategory.values())
     .filter(row => row.amount > 0n)
     .sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : a.name.localeCompare(b.name)))
-    .map(row => ({ categoryId: row.categoryId, name: row.name, amount: row.amount.toString() }));
+    .map(row => ({ categoryId: row.categoryId, parentId: row.parentId, name: row.name, amount: row.amount.toString() }));
 
   const previousExpense = BigInt(monthly.comparison.previousExpense);
   return {
@@ -254,7 +272,7 @@ export function applyPendingOverlay<T>(
     const [, fundId, query = ''] = txMatch;
     const fundPending = allPending.filter(m => m.fundId === fundId);
     if (fundPending.length === 0) return data;
-    return applyTransactionPageOverlay(data as unknown as TransactionPage, query, reduceFundMutations(fundPending)) as unknown as T;
+    return applyTransactionPageOverlay(data as unknown as TransactionPage, query, reduceFundMutations(fundPending), getCategories(fundId)) as unknown as T;
   }
   const summaryMatch = /^\/funds\/([^/]+)\/summary$/.exec(path);
   if (summaryMatch) {

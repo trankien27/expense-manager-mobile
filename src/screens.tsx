@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, login } from './api';
 import { CategoryIcon } from './category-icons';
-import { accountLabel, dayHeading, formatMoney, kindLabel, message, monthLabel, roleLabel, shortDate, shiftMonth, today } from './domain';
+import { accountLabel, categoryFullName, dayHeading, formatMoney, kindLabel, message, monthLabel, roleLabel, shortDate, shiftMonth, today } from './domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction } from './domain';
 import { radius, space } from './design';
 import { AnimatedBar, AnimatedProgress, FadeSlide, MotionPressable } from './motion';
@@ -184,7 +184,7 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
       <View style={styles.rowBody}><Text style={styles.rowTitle}>{row.note || category?.name || kindLabel[row.kind]}</Text>
         <Text style={styles.hint}>{row.kind === 'transfer'
           ? `${accountName(row.accountId)} → ${accountName(row.targetAccountId)}`
-          : `${category?.name ?? 'Không phân loại'} · ${accountName(row.accountId)}`}</Text>
+          : `${categoryFullName(category, categories)} · ${accountName(row.accountId)}`}</Text>
         {!grouped && <Text style={styles.hint}>{shortDate(row.occurredOn)}</Text>}
         {row.syncStatus && <View style={styles.syncTag}>
           <Icon name={row.syncStatus === 'failed' ? 'alert-circle-outline' : 'cloud-upload-outline'} size={12}
@@ -235,6 +235,91 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
 }
 
 type TrendMonth = { month: string; data?: Monthly };
+type CategoryLevel = 'parent' | 'child';
+
+const chartPalette = ['#09090b', '#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#71717a'];
+const levelOptions: readonly { value: CategoryLevel; label: string; detail: string }[] = [
+  { value: 'parent', label: 'Nhóm chính', detail: 'Gộp chi tiêu theo nhóm chính' },
+  { value: 'child', label: 'Mục chi tiết', detail: 'Thống kê chi tiết từng hạng mục' },
+];
+
+type DonutSlice = { key: string; label: string; amount: number; percent: number; color: string };
+
+function ExpenseDonutChart({ slices, total, activeKey, onSelect }: {
+  slices: DonutSlice[]; total: number; activeKey: string | null; onSelect: (key: string | null) => void;
+}) {
+  const size = 168;
+  const half = size / 2;
+  const innerSize = 110;
+  const active = activeKey ? slices.find(item => item.key === activeKey) ?? null : null;
+
+  const wedges: { key: string; startDeg: number; sweepDeg: number; color: string; full?: boolean }[] = [];
+  if (total > 0) {
+    let cursor = 0;
+    slices.forEach((slice, index) => {
+      const rawSweep = (slice.amount / total) * 360;
+      if (rawSweep <= 0) return;
+      if (rawSweep >= 359.8) {
+        wedges.push({ key: slice.key, startDeg: 0, sweepDeg: 360, color: slice.color, full: true });
+        cursor = 360;
+        return;
+      }
+      const overlap = index < slices.length - 1 ? 0.6 : 0;
+      const sweep = Math.min(360 - cursor, rawSweep + overlap);
+      if (sweep > 180) {
+        wedges.push({ key: `${slice.key}-a`, startDeg: cursor, sweepDeg: 180.4, color: slice.color });
+        wedges.push({ key: `${slice.key}-b`, startDeg: cursor + 180, sweepDeg: Math.max(0.5, sweep - 180), color: slice.color });
+      } else {
+        wedges.push({ key: slice.key, startDeg: cursor, sweepDeg: sweep, color: slice.color });
+      }
+      cursor += rawSweep;
+    });
+  }
+
+  return <View style={styles.donutWrap}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Bỏ chọn lát biểu đồ"
+      onPress={() => onSelect(null)} style={[styles.donutRing, { width: size, height: size, borderRadius: half }]}>
+      {wedges.map(wedge => wedge.full ? (
+        <View key={wedge.key} pointerEvents="none"
+          style={{ position: 'absolute', width: size, height: size, borderRadius: half, backgroundColor: wedge.color }} />
+      ) : (
+        <View key={wedge.key} pointerEvents="none"
+          style={{ position: 'absolute', width: size, height: size, transform: [{ rotate: `${wedge.startDeg}deg` }] }}>
+          <View style={{ position: 'absolute', left: half, top: 0, width: half, height: size, overflow: 'hidden' }}>
+            <View style={{ position: 'absolute', left: -half, top: 0, width: size, height: size, transform: [{ rotate: `${wedge.sweepDeg}deg` }] }}>
+              <View style={{
+                position: 'absolute', left: 0, top: 0, width: half, height: size,
+                backgroundColor: wedge.color, borderTopLeftRadius: half, borderBottomLeftRadius: half,
+              }} />
+            </View>
+          </View>
+        </View>
+      ))}
+      <View style={[styles.donutCenter, { width: innerSize, height: innerSize, borderRadius: innerSize / 2 }]}>
+        <Text numberOfLines={1} style={styles.donutCenterLabel}>{active ? active.label : 'Tổng chi'}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.donutCenterValue}>
+          {shortMoney(String(active ? active.amount : total))}
+        </Text>
+        <Text style={styles.donutCenterSub}>
+          {active ? `${active.percent}%` : `${slices.length} nhóm`}
+        </Text>
+      </View>
+    </Pressable>
+    <View style={styles.donutLegend}>
+      {slices.map(slice => {
+        const selected = activeKey === slice.key;
+        return <MotionPressable key={slice.key} accessibilityRole="button"
+          accessibilityState={{ selected }}
+          onPress={() => onSelect(selected ? null : slice.key)} scaleTo={0.96}
+          style={[styles.donutLegendPill, selected && styles.donutLegendPillActive]}>
+          <View style={[styles.donutLegendDot, { backgroundColor: slice.color }]} />
+          <Text numberOfLines={1} style={[styles.donutLegendName, selected && { color: colors.white }]}>{slice.label}</Text>
+          <Text style={[styles.donutLegendPct, selected && { color: 'rgba(255,255,255,0.82)' }]}>{slice.percent}%</Text>
+        </MotionPressable>;
+      })}
+    </View>
+  </View>;
+}
 
 function shortMoney(amount: string) {
   const value = Number(amount);
@@ -243,11 +328,14 @@ function shortMoney(amount: string) {
   return String(value);
 }
 
-export function Report({ monthly, summary, monthControl, trend, recurring, goAccounts, reuse, selectCategory, selectMonth }: {
-  monthly?: Monthly; summary?: Summary; monthControl: ReactNode; trend: TrendMonth[];
+export function Report({ monthly, summary, categories = [], monthControl, trend, recurring, goAccounts, reuse, selectCategory, selectMonth }: {
+  monthly?: Monthly; summary?: Summary; categories?: Category[]; monthControl: ReactNode; trend: TrendMonth[];
   recurring: Recurring[]; goAccounts: () => void; reuse?: (row: Recurring) => void;
-  selectCategory?: (categoryId: string | null) => void; selectMonth?: (month: string) => void;
+  selectCategory?: (categoryId: string | null, includeChildren?: boolean) => void; selectMonth?: (month: string) => void;
 }) {
+  const [categoryLevel, setCategoryLevel] = useState<CategoryLevel>('parent');
+  const [levelMenuOpen, setLevelMenuOpen] = useState(false);
+  const [activeSliceKey, setActiveSliceKey] = useState<string | null>(null);
   if (!monthly) return null;
   const expense = Number(monthly.totalExpense);
   const previous = Number(monthly.comparison.previousExpense);
@@ -255,10 +343,82 @@ export function Report({ monthly, summary, monthControl, trend, recurring, goAcc
   const comparison = previous === 0
     ? 'Tháng trước chưa có chi tiêu'
     : `${percentChange! > 0 ? '↑' : percentChange! < 0 ? '↓' : '='} ${Math.abs(percentChange!)}% so với ${monthly.comparison.partialMonth ? 'cùng kỳ tháng trước' : 'tháng trước'}`;
-  const sorted = [...monthly.expenseByCategory].sort((a, b) => Number(b.amount) - Number(a.amount));
-  const categories = sorted.length > 4
-    ? [...sorted.slice(0, 4), { categoryId: 'other', name: 'Danh mục khác', amount: String(sorted.slice(4).reduce((sum, row) => sum + Number(row.amount), 0)) }]
-    : sorted;
+
+  const categoryById = new Map(categories.map(row => [row.id, row]));
+  const hasChildrenSet = new Set(categories.filter(row => row.parentId).map(row => row.parentId!));
+
+  type ReportCategoryItem = {
+    key: string; categoryId: string | null; name: string; parentName?: string;
+    amount: bigint; includeChildren: boolean;
+  };
+
+  const aggregated: ReportCategoryItem[] = (() => {
+    if (categoryLevel === 'child') {
+      return monthly.expenseByCategory.map(row => {
+        const matched = row.categoryId ? categoryById.get(row.categoryId) : undefined;
+        const parentId = row.parentId ?? matched?.parentId ?? null;
+        const parentName = parentId ? categoryById.get(parentId)?.name : undefined;
+        return {
+          key: row.categoryId ?? '__none__',
+          categoryId: row.categoryId,
+          name: row.name,
+          parentName,
+          amount: BigInt(row.amount),
+          includeChildren: false,
+        };
+      });
+    }
+    const grouped = new Map<string, ReportCategoryItem>();
+    for (const row of monthly.expenseByCategory) {
+      const matched = row.categoryId ? categoryById.get(row.categoryId) : undefined;
+      const parentId = row.parentId ?? matched?.parentId ?? null;
+      const targetId = parentId ?? row.categoryId;
+      const key = targetId ?? '__none__';
+      const targetName = parentId ? (categoryById.get(parentId)?.name ?? row.name) : row.name;
+      const includeChildren = Boolean(targetId && (parentId !== null || hasChildrenSet.has(targetId)));
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.amount += BigInt(row.amount);
+        existing.includeChildren = existing.includeChildren || includeChildren;
+      } else {
+        grouped.set(key, {
+          key,
+          categoryId: targetId,
+          name: targetName,
+          amount: BigInt(row.amount),
+          includeChildren,
+        });
+      }
+    }
+    return Array.from(grouped.values());
+  })().sort((a, b) => (b.amount > a.amount ? 1 : b.amount < a.amount ? -1 : a.name.localeCompare(b.name)));
+
+  const chartItems = aggregated.length > 6
+    ? [
+        ...aggregated.slice(0, 5),
+        {
+          key: 'other',
+          categoryId: 'other',
+          name: 'Danh mục khác',
+          amount: aggregated.slice(5).reduce((sum, row) => sum + row.amount, 0n),
+          includeChildren: false,
+        },
+      ]
+    : aggregated;
+
+  const donutSlices: DonutSlice[] = chartItems.map((row, index) => {
+    const num = Number(row.amount);
+    return {
+      key: row.key,
+      label: row.name,
+      amount: num,
+      percent: expense > 0 ? Math.round(num / expense * 100) : 0,
+      color: chartPalette[index % chartPalette.length],
+    };
+  });
+  const colorByKey = new Map(donutSlices.map(slice => [slice.key, slice.color]));
+  const currentLevelLabel = levelOptions.find(opt => opt.value === categoryLevel)?.label ?? 'Nhóm chính';
+
   const maxTrend = Math.max(1, ...trend.flatMap(row => row.data
     ? [Number(row.data.totalIncome), Number(row.data.totalExpense)] : []));
   return <>
@@ -280,25 +440,64 @@ export function Report({ monthly, summary, monthControl, trend, recurring, goAcc
         </View>
       </View>
     </View></FadeSlide>
-    <FadeSlide delay={60} offset={12}><Card><SectionTitle>Chi theo danh mục</SectionTitle>
-      {categories.length ? categories.map(row => {
+    <FadeSlide delay={60} offset={12}><Card>
+      <View style={styles.split}>
+        <SectionTitle>Chi theo danh mục</SectionTitle>
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Chọn cấp thống kê danh mục"
+          onPress={() => setLevelMenuOpen(open => !open)} scaleTo={0.96} style={styles.selectBox}>
+          <Text style={styles.selectBoxText}>{currentLevelLabel}</Text>
+          <Icon name={levelMenuOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.ink} />
+        </MotionPressable>
+      </View>
+      {levelMenuOpen && <FadeSlide offset={-6} duration={140}>
+        <View style={styles.selectMenu}>
+          {levelOptions.map(option => {
+            const selected = option.value === categoryLevel;
+            return <MotionPressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }}
+              onPress={() => {
+                setCategoryLevel(option.value);
+                setActiveSliceKey(null);
+                setLevelMenuOpen(false);
+              }} scaleTo={0.98} style={[styles.selectMenuItem, selected && styles.selectMenuItemActive]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.selectMenuTitle, selected && { color: colors.ink, fontWeight: '700' }]}>{option.label}</Text>
+                <Text style={styles.selectMenuSub}>{option.detail}</Text>
+              </View>
+              {selected && <Icon name="checkmark" size={18} color={colors.ink} />}
+            </MotionPressable>;
+          })}
+        </View>
+      </FadeSlide>}
+      {aggregated.length > 0 && (
+        <ExpenseDonutChart slices={donutSlices} total={expense} activeKey={activeSliceKey} onSelect={setActiveSliceKey} />
+      )}
+      {aggregated.length ? aggregated.map((row, index) => {
+        const amountStr = row.amount.toString();
         const percentage = expense > 0 ? Math.round(Number(row.amount) / expense * 100) : 0;
+        const barColor = colorByKey.get(row.key) ?? chartPalette[index % chartPalette.length];
         const drillable = Boolean(selectCategory && row.categoryId && row.categoryId !== 'other');
         const body = <>
           <View style={styles.reportCategoryHeader}>
-            {row.categoryId === 'other' ? <View style={styles.reportOtherIcon}><Icon name="ellipsis-horizontal" size={18} color={colors.ink} /></View>
-              : <CategoryIcon name={row.name} size={34} />}
-            <Text style={styles.reportCategoryName} numberOfLines={1}>{row.name}</Text>
-            <Text style={styles.reportCategoryAmount}>{formatMoney(row.amount)}</Text>
+            <CategoryIcon name={row.name} size={34} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <View style={styles.reportCategoryTitleRow}>
+                <View style={[styles.reportCategoryDot, { backgroundColor: barColor }]} />
+                <Text style={styles.reportCategoryName} numberOfLines={1}>{row.name}</Text>
+              </View>
+              {row.parentName && <Text style={styles.reportCategoryParent} numberOfLines={1}>{row.parentName}</Text>}
+            </View>
+            <Text style={styles.reportCategoryAmount}>{formatMoney(amountStr)}</Text>
             <Text style={styles.reportCategoryPercent}>{percentage}%</Text>
             {drillable && <Icon name="chevron-forward" size={14} color={colors.muted} />}
           </View>
-          <View style={styles.reportCategoryTrack}><AnimatedProgress percent={percentage} style={styles.reportCategoryFill} /></View>
+          <View style={styles.reportCategoryTrack}>
+            <AnimatedProgress percent={percentage} style={[styles.reportCategoryFill, { backgroundColor: barColor }]} />
+          </View>
         </>;
         return drillable
-          ? <MotionPressable key={row.categoryId ?? 'none'} accessibilityRole="button" accessibilityLabel={`Xem giao dịch ${row.name}`}
-            onPress={() => selectCategory!(row.categoryId)} scaleTo={0.985} style={styles.reportCategory}>{body}</MotionPressable>
-          : <View key={row.categoryId ?? 'none'} style={styles.reportCategory}>{body}</View>;
+          ? <MotionPressable key={row.key} accessibilityRole="button" accessibilityLabel={`Xem giao dịch ${row.name}`}
+            onPress={() => selectCategory!(row.categoryId, row.includeChildren)} scaleTo={0.985} style={styles.reportCategory}>{body}</MotionPressable>
+          : <View key={row.key} style={styles.reportCategory}>{body}</View>;
       }) : <Empty title="Chưa có khoản chi trong tháng" detail="Ghi khoản chi đầu tiên để xem danh mục sử dụng tiền." icon="bar-chart-outline" />}
     </Card></FadeSlide>
     <FadeSlide delay={110} offset={12}><Card><View style={styles.split}><SectionTitle>Xu hướng thu chi</SectionTitle>
@@ -347,25 +546,32 @@ export function Report({ monthly, summary, monthControl, trend, recurring, goAcc
   </>;
 }
 
-export function FundSettings({ fund, accounts, categories, members, invitations, editAccount, editCategory, invite, manageMember, revokeInvitation }: {
+export function FundSettings({ fund, accounts, categories, members, invitations, editAccount, manageCategories, invite, manageMember, revokeInvitation }: {
   fund: Fund; accounts: Account[]; categories: Category[]; members: Member[]; invitations: Invitation[];
-  editAccount: (row?: Account) => void; editCategory: (row?: Category) => void; invite: () => void;
+  editAccount: (row?: Account) => void; manageCategories: () => void; invite: () => void;
   manageMember: (row: Member) => void; revokeInvitation: (row: Invitation) => void;
 }) {
   if (fund.role !== 'owner') return <Card><SectionTitle>Quỹ đang sử dụng</SectionTitle>
     <Text style={styles.hint}>{fund.name} · {roleLabel[fund.role]}</Text>
   </Card>;
+  const activeCategories = categories.filter(row => !row.archivedAt);
+  const rootCount = activeCategories.filter(row => !row.parentId).length;
+  const childCount = activeCategories.length - rootCount;
+  const categorySummary = childCount > 0
+    ? `${rootCount} nhóm chính · ${childCount} mục con`
+    : `${activeCategories.length} danh mục đang dùng`;
   return <>
     <Card><View style={styles.split}><SectionTitle>Nguồn tiền</SectionTitle>
       <Action label="Thêm nguồn" icon="add" tone="light" onPress={() => editAccount()} /></View>
       {accounts.map(row => <SettingRow key={row.id} title={row.name} onPress={() => editAccount(row)}
         detail={`${row.archivedAt ? 'Ngừng dùng' : accountLabel[row.kind]} · Đầu kỳ ${formatMoney(row.openingBalance)}`} />)}
     </Card>
-    <Card><View style={styles.split}><SectionTitle>Danh mục</SectionTitle>
-      <Action label="Thêm danh mục" icon="add" tone="light" onPress={() => editCategory()} /></View>
-      {categories.map(row => <SettingRow key={row.id} title={row.name} leading={<CategoryIcon name={row.name} kind={row.kind} size={35} />}
-        onPress={() => editCategory(row)}
-        detail={row.archivedAt ? 'Ngừng dùng' : kindLabel[row.kind]} />)}
+    <Card>
+      <SectionTitle>Danh mục thu chi</SectionTitle>
+      <SettingRow title="Quản lý danh mục"
+        leading={<View style={styles.symbol}><Icon name="pricetags-outline" size={19} color={colors.ink} /></View>}
+        onPress={manageCategories}
+        detail={categorySummary} />
     </Card>
     <Card><View style={styles.split}><SectionTitle>Chia sẻ quỹ</SectionTitle>
       <Action label="Mời thành viên" icon="person-add-outline" tone="light" onPress={invite} /></View>
@@ -377,8 +583,73 @@ export function FundSettings({ fund, accounts, categories, members, invitations,
   </>;
 }
 
-function SettingRow({ title, detail, leading, onPress }: { title: string; detail: string; leading?: ReactNode; onPress: () => void }) {
-  return <MotionPressable accessibilityRole="button" onPress={onPress} scaleTo={0.985} style={styles.dataRow}>
+export function CategoryManager({ categories, editCategory }: {
+  categories: Category[]; editCategory: (row?: Category) => void;
+}) {
+  const [kindFilter, setKindFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const filtered = kindFilter === 'all' ? categories : categories.filter(row => row.kind === kindFilter);
+  const byId = new Map(filtered.map(row => [row.id, row]));
+  const childrenByParent = new Map<string, Category[]>();
+  const roots: Category[] = [];
+  const orphans: Category[] = [];
+  for (const row of filtered) {
+    if (row.parentId && byId.has(row.parentId)) {
+      const list = childrenByParent.get(row.parentId) ?? [];
+      list.push(row);
+      childrenByParent.set(row.parentId, list);
+    } else if (row.parentId) {
+      orphans.push(row);
+    } else {
+      roots.push(row);
+    }
+  }
+  return <>
+    <Action label="Thêm danh mục" icon="add" onPress={() => editCategory()} />
+    <View style={styles.filterPills}>
+      {([
+        { value: 'all', label: 'Tất cả' },
+        { value: 'expense', label: 'Chi tiền' },
+        { value: 'income', label: 'Thu tiền' },
+      ] as const).map(item => {
+        const selected = kindFilter === item.value;
+        return <MotionPressable key={item.value} accessibilityRole="button" accessibilityState={{ selected }}
+          onPress={() => setKindFilter(item.value)} scaleTo={0.95}
+          style={[styles.filterPill, selected && styles.filterPillActive]}>
+          <Text style={[styles.filterPillText, selected && styles.filterPillTextActive]}>{item.label}</Text>
+        </MotionPressable>;
+      })}
+    </View>
+    <Card>
+      {filtered.length === 0 ? <Empty title="Chưa có danh mục" icon="pricetags-outline" /> : <>
+        {roots.map(parent => {
+          const kids = childrenByParent.get(parent.id) ?? [];
+          const baseDetail = parent.archivedAt ? 'Ngừng dùng' : kindLabel[parent.kind];
+          const detail = kids.length > 0 ? `${baseDetail} · ${kids.length} mục con` : baseDetail;
+          return <View key={parent.id}>
+            <SettingRow title={parent.name} leading={<CategoryIcon name={parent.name} kind={parent.kind} size={35} />}
+              onPress={() => editCategory(parent)} detail={detail} />
+            {kids.map(child => (
+              <SettingRow key={child.id} title={child.name} indented
+                leading={<CategoryIcon name={child.name} kind={child.kind} size={30} />}
+                onPress={() => editCategory(child)}
+                detail={`${child.archivedAt ? 'Ngừng dùng' : kindLabel[child.kind]} · Nhóm ${parent.name}`} />
+            ))}
+          </View>;
+        })}
+        {orphans.map(row => <SettingRow key={row.id} title={row.name} leading={<CategoryIcon name={row.name} kind={row.kind} size={35} />}
+          onPress={() => editCategory(row)}
+          detail={row.archivedAt ? 'Ngừng dùng' : kindLabel[row.kind]} />)}
+      </>}
+    </Card>
+  </>;
+}
+
+function SettingRow({ title, detail, leading, indented, onPress }: {
+  title: string; detail: string; leading?: ReactNode; indented?: boolean; onPress: () => void;
+}) {
+  return <MotionPressable accessibilityRole="button" onPress={onPress} scaleTo={0.985}
+    style={[styles.dataRow, indented && styles.dataRowIndented]}>
+    {indented && <View style={styles.treeConnector} />}
     {leading}
     <View style={styles.rowBody}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.hint}>{detail}</Text></View>
     <Icon name="chevron-forward" size={16} />
@@ -430,12 +701,37 @@ export const styles = StyleSheet.create({
   reportCompareDarkText: { fontSize: 11, fontWeight: '600', color: colors.white },
   reportCategory: { gap: 6, marginTop: 13 },
   reportCategoryHeader: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  reportCategoryTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  reportCategoryDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  reportCategoryParent: { color: colors.muted, fontSize: 11, marginTop: 1 },
   reportOtherIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
-  reportCategoryName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '600' },
+  reportCategoryName: { flexShrink: 1, color: colors.ink, fontSize: 13, fontWeight: '600' },
   reportCategoryAmount: { color: colors.ink, fontSize: 12, fontWeight: '700' },
   reportCategoryPercent: { color: colors.muted, fontSize: 12, minWidth: 32, textAlign: 'right' },
   reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(9,9,11,0.08)', marginLeft: 41 },
   reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: colors.ink },
+  selectBox: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill,
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.light },
+  selectBoxText: { fontSize: 12, fontWeight: '600', color: colors.ink },
+  selectMenu: { borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' },
+  selectMenuItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11,
+    borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
+  selectMenuItemActive: { backgroundColor: colors.light },
+  selectMenuTitle: { fontSize: 13, fontWeight: '600', color: colors.ink },
+  selectMenuSub: { fontSize: 11, color: colors.muted },
+  donutWrap: { alignItems: 'center', gap: 14, paddingVertical: 6 },
+  donutRing: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: colors.light },
+  donutCenter: { backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, gap: 1 },
+  donutCenterLabel: { fontSize: 11, fontWeight: '600', color: colors.muted, textAlign: 'center' },
+  donutCenterValue: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.5 },
+  donutCenterSub: { fontSize: 11, fontWeight: '500', color: colors.muted },
+  donutLegend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
+  donutLegendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 999, backgroundColor: colors.light, maxWidth: '48%' },
+  donutLegendPillActive: { backgroundColor: colors.ink },
+  donutLegendDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  donutLegendName: { fontSize: 11, fontWeight: '600', color: colors.ink, flexShrink: 1 },
+  donutLegendPct: { fontSize: 11, fontWeight: '500', color: colors.muted },
   reportLegend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   reportLegendDot: { width: 8, height: 8, borderRadius: 3, marginLeft: 5 },
   reportLegendText: { color: colors.muted, fontSize: 11 },
@@ -467,6 +763,14 @@ export const styles = StyleSheet.create({
   quickLink: { flex: 1, minHeight: 83, borderRadius: 16, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center', gap: 7 },
   quickLabel: { fontSize: 12, fontWeight: '500', color: colors.ink },
   dataRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 64, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingVertical: 8 },
+  dataRowIndented: { paddingLeft: 18, minHeight: 54 },
+  treeConnector: { width: 10, height: 14, borderLeftWidth: 1.5, borderBottomWidth: 1.5, borderColor: colors.border, borderBottomLeftRadius: 5, marginBottom: 6 },
+  filterPills: { flexDirection: 'row', gap: 8 },
+  filterPill: { minHeight: 38, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: 'rgba(255,255,255,0.78)', alignItems: 'center', justifyContent: 'center' },
+  filterPillActive: { borderColor: colors.ink, backgroundColor: colors.ink },
+  filterPillText: { fontSize: 13, fontWeight: '500', color: colors.muted },
+  filterPillTextActive: { color: colors.white, fontWeight: '600' },
   symbol: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light },
   rowBody: { flex: 1, gap: 3 },
   rowTitle: { fontSize: 14, fontWeight: '500', color: colors.ink, flexShrink: 1 },

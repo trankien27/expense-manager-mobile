@@ -7,7 +7,7 @@ export type Account = {
   openingBalance: string; openingOn: string; archivedAt: string | null;
 };
 export type Category = {
-  id: string; name: string; kind: 'expense' | 'income'; archivedAt: string | null;
+  id: string; name: string; kind: 'expense' | 'income'; parentId?: string | null; archivedAt: string | null;
 };
 export type TransactionPayload = {
   kind: Kind; accountId: string; targetAccountId: string | null; categoryId: string | null;
@@ -24,7 +24,7 @@ export type Summary = {
 };
 export type Monthly = {
   month: string; totalIncome: string; totalExpense: string; net: string;
-  expenseByCategory: { categoryId: string | null; name: string; amount: string }[];
+  expenseByCategory: { categoryId: string | null; parentId?: string | null; name: string; amount: string }[];
   comparison: {
     previousMonth: string; partialMonth: boolean; previousExpense: string; difference: string;
     changes: { categoryId: string | null; name: string; difference: string }[];
@@ -78,3 +78,10 @@ export function dayHeading(value: string) {
 }
 
 export const message = (error: unknown) => error instanceof Error ? error.message : 'Có lỗi khi xử lý.';
+
+export function categoryFullName(category: Category | undefined, categories: Category[]) {
+  if (!category) return 'Không phân loại';
+  if (!category.parentId) return category.name;
+  const parent = categories.find(item => item.id === category.parentId);
+  return parent ? `${parent.name} / ${category.name}` : category.name;
+}

@@ -4,19 +4,60 @@ import type { IconName } from './ui';
 
 type Visual = { icon: IconName; color: string; background: string };
 
-export const categoryPresets: readonly { name: string; kind: 'expense' | 'income' }[] = [
-  { name: 'Ăn uống', kind: 'expense' }, { name: 'Đi chợ', kind: 'expense' },
-  { name: 'Điện thoại', kind: 'expense' }, { name: 'Vui chơi', kind: 'expense' },
-  { name: 'Sửa chữa', kind: 'expense' }, { name: 'Con cái', kind: 'expense' },
-  { name: 'Trang phục', kind: 'expense' }, { name: 'Di chuyển', kind: 'expense' },
-  { name: 'Nhà cửa', kind: 'expense' }, { name: 'Điện nước', kind: 'expense' },
-  { name: 'Sức khỏe', kind: 'expense' }, { name: 'Học tập', kind: 'expense' },
-  { name: 'Mua sắm', kind: 'expense' }, { name: 'Quà tặng', kind: 'expense' },
-  { name: 'Du lịch', kind: 'expense' }, { name: 'Thể thao', kind: 'expense' },
-  { name: 'Bảo hiểm', kind: 'expense' },
-  { name: 'Lương', kind: 'income' }, { name: 'Thưởng', kind: 'income' },
-  { name: 'Kinh doanh', kind: 'income' }, { name: 'Hoàn tiền', kind: 'income' },
+export const categoryPresets: readonly { name: string; kind: 'expense' | 'income'; parentName?: string }[] = [
+  { name: 'Đi chợ', kind: 'expense', parentName: 'Ăn uống' },
+  { name: 'Cà phê', kind: 'expense', parentName: 'Ăn uống' },
+  { name: 'Ăn sáng', kind: 'expense', parentName: 'Ăn uống' },
+  { name: 'Điện nước', kind: 'expense', parentName: 'Hóa đơn' },
+  { name: 'Điện thoại', kind: 'expense', parentName: 'Hóa đơn' },
+  { name: 'Internet', kind: 'expense', parentName: 'Hóa đơn' },
+  { name: 'Sửa chữa', kind: 'expense', parentName: 'Nhà cửa' },
+  { name: 'Đồ gia dụng', kind: 'expense', parentName: 'Nhà cửa' },
+  { name: 'Xăng xe', kind: 'expense', parentName: 'Di chuyển' },
+  { name: 'Gửi xe', kind: 'expense', parentName: 'Di chuyển' },
+  { name: 'Trang phục', kind: 'expense', parentName: 'Mua sắm' },
+  { name: 'Làm đẹp', kind: 'expense', parentName: 'Mua sắm' },
+  { name: 'Thuốc', kind: 'expense', parentName: 'Sức khỏe' },
+  { name: 'Bảo hiểm', kind: 'expense', parentName: 'Sức khỏe' },
+  { name: 'Thể thao', kind: 'expense', parentName: 'Sức khỏe' },
+  { name: 'Con cái', kind: 'expense', parentName: 'Gia đình' },
+  { name: 'Quà tặng', kind: 'expense', parentName: 'Gia đình' },
+  { name: 'Học phí', kind: 'expense', parentName: 'Học tập' },
+  { name: 'Vui chơi', kind: 'expense', parentName: 'Giải trí' },
+  { name: 'Du lịch', kind: 'expense', parentName: 'Giải trí' },
+  { name: 'Lương', kind: 'income' },
+  { name: 'Thưởng', kind: 'income' },
+  { name: 'Kinh doanh', kind: 'income', parentName: 'Thu khác' },
+  { name: 'Hoàn tiền', kind: 'income', parentName: 'Thu khác' },
+  { name: 'Lãi tiết kiệm', kind: 'income', parentName: 'Thu khác' },
 ];
+
+const parentMappingRules: readonly { kind: 'expense' | 'income'; parentName: string; words: RegExp }[] = [
+  { kind: 'expense', parentName: 'Ăn uống', words: /di cho|sieu thi|thuc pham|tap hoa|an sang|an trua|an toi|an tiem|nha hang|quan an|com trua|do an|cafe|ca phe|tra sua|do uong/ },
+  { kind: 'expense', parentName: 'Hóa đơn', words: /dien nuoc|tien dien|\bdien\b|tien nuoc|\bnuoc\b|gas|internet|wifi|truyen hinh|tivi|dien thoai|sim|cuoc phi/ },
+  { kind: 'expense', parentName: 'Nhà cửa', words: /thue nha|tien nha|noi that|gia dung|do dac|sua chua|bao duong|bao tri|giup viec|dich vu sinh hoat/ },
+  { kind: 'expense', parentName: 'Di chuyển', words: /xang|gui xe|rua xe|sua xe|taxi|thue xe|xe buyt|di lai|van chuyen/ },
+  { kind: 'expense', parentName: 'Mua sắm', words: /trang phuc|quan ao|thoi trang|giay dep|giay|phu kien|lam dep|my pham|spa|shopping/ },
+  { kind: 'expense', parentName: 'Sức khỏe', words: /y te|thuoc|kham chua|kham benh|bao hiem|the thao|gym|tap luyen/ },
+  { kind: 'expense', parentName: 'Gia đình', words: /con cai|tre em|em be|\bsua\b|do choi|tieu vat|qua tang|bieu tang|tang qua|hieu hi|cuoi xin|ma chay|tham hoi/ },
+  { kind: 'expense', parentName: 'Học tập', words: /giao duc|hoc phi|hoc hanh|sach vo|phat trien ban than/ },
+  { kind: 'expense', parentName: 'Giải trí', words: /vui choi|huong thu|phim anh|xem phim|ca nhac|am nhac|du lich|nghi duong|giao luu|quan he/ },
+  { kind: 'expense', parentName: 'Chi khác', words: /cho vay|tra no|mua tai san|tai san|ngan hang|chuyen khoan|tra gop|quy nhom|tien ra/ },
+  { kind: 'income', parentName: 'Lương', words: /thu nhap|tien cong/ },
+  { kind: 'income', parentName: 'Thưởng', words: /thu lao|hoa hong/ },
+  { kind: 'income', parentName: 'Thu khác', words: /kinh doanh|ban hang|hoan tien|hoan tra|tien lai|lai tiet kiem|tiet kiem|duoc cho|thu no|di vay|tien vao/ },
+];
+
+export function suggestParentName(name: string, kind: 'expense' | 'income'): string | null {
+  const key = normalize(name);
+  if (!key) return null;
+  for (const rule of parentMappingRules) {
+    if (rule.kind !== kind) continue;
+    if (normalize(rule.parentName) === key) return null;
+    if (rule.words.test(key)) return rule.parentName;
+  }
+  return null;
+}
 
 const visuals: { words: RegExp; visual: Visual }[] = [
   { words: /cafe|ca phe|tra sua|do uong/, visual: { icon: 'cafe', color: '#8B5A2B', background: '#F9EFE6' } },
@@ -36,7 +77,7 @@ const visuals: { words: RegExp; visual: Visual }[] = [
   { words: /xang/, visual: { icon: 'speedometer', color: '#C96D24', background: '#FFF1E4' } },
   { words: /bao hiem/, visual: { icon: 'shield-checkmark', color: '#4D95A6', background: '#E8F6FA' } },
   { words: /di lai|di chuyen|taxi|thue xe|xe buyt|gui xe|van chuyen/, visual: { icon: 'car', color: '#3B8D95', background: '#E5F6F5' } },
-  { words: /con cai|tre em|em be|\bsua\b|do choi|tieu vat/, visual: { icon: 'happy', color: '#D8758E', background: '#FFF0F5' } },
+  { words: /gia dinh|con cai|tre em|em be|\bsua\b|do choi|tieu vat/, visual: { icon: 'happy', color: '#D8758E', background: '#FFF0F5' } },
   { words: /trang phuc|quan ao|thoi trang|giay dep|giay|phu kien/, visual: { icon: 'shirt', color: '#5D77C8', background: '#EDF1FF' } },
   { words: /hieu hi|cuoi xin|ma chay|tham hoi|bieu tang|qua tang|tang qua|duoc cho/, visual: { icon: 'gift', color: '#B85BB9', background: '#F9EBFB' } },
   { words: /giao luu|quan he/, visual: { icon: 'people', color: '#4B84C4', background: '#EAF2FC' } },
@@ -81,8 +122,14 @@ export function CategoryIcon({ name, kind = 'expense', size = 42 }: {
   name: string; kind?: 'expense' | 'income'; size?: number;
 }) {
   const visual = categoryVisual(name, kind);
-  return <View style={[styles.tile, { width: size, height: size, borderRadius: Math.round(size * 0.32) }]}>
-    <Icon name={visual.icon} size={Math.round(size * 0.5)} color="#18181b" />
+  return <View style={[styles.tile, {
+    width: size,
+    height: size,
+    borderRadius: Math.round(size * 0.32),
+    backgroundColor: visual.background,
+    borderColor: `${visual.color}22`,
+  }]}>
+    <Icon name={visual.icon} size={Math.round(size * 0.5)} color={visual.color} />
   </View>;
 }
 
@@ -90,8 +137,6 @@ const styles = StyleSheet.create({
   tile: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(9, 9, 11, 0.055)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
   },
 });

@@ -13,7 +13,7 @@ import { InviteForm, memberRoles, NewFundForm, RenameFundForm, ResourceForm, Tra
 import type { Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
 import { FadeSlide, LaunchScreen, LiquidBackdrop, motion, MotionPressable, TabPane, useReduceMotion } from './src/motion';
-import { AccountsView, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
+import { AccountsView, CategoryManager, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
 import {
   deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
   retryFailedMutations, subscribePending, triggerSync,
@@ -37,7 +37,8 @@ type ModalState =
   | { type: 'funds' } | { type: 'createFund' } | { type: 'renameFund'; fund: Fund } | { type: 'accept' } | { type: 'invite' }
   | { type: 'confirmLogout' }
   | { type: 'entry'; transaction?: Transaction; template?: Recurring }
-  | { type: 'resource'; item: Resource }
+  | { type: 'categories' }
+  | { type: 'resource'; item: Resource; returnTo?: 'categories' }
   | { type: 'transaction'; row: Transaction }
   | { type: 'member'; row: Member }
   | { type: 'revokeInvite'; row: Invitation };
@@ -57,11 +58,14 @@ function syncLocalCacheForFund(client: QueryClient, fundId: string) {
   }
 
   for (const query of client.getQueryCache().findAll({ queryKey: [root, 'history'] })) {
-    const [, , month, kind, accountFilter, categoryFilter] = query.queryKey as [string, string, string, string, string, string];
+    const [, , month, kind, accountFilter, categoryFilter, includeChildren] = query.queryKey as [string, string, string, string, string, string, boolean];
     const params = new URLSearchParams({ month });
     if (kind) params.set('kind', kind);
     if (accountFilter) params.set('accountId', accountFilter);
-    if (categoryFilter) params.set('categoryId', categoryFilter);
+    if (categoryFilter) {
+      params.set('categoryId', categoryFilter);
+      if (includeChildren) params.set('includeChildren', 'true');
+    }
     const firstPath = `${root}/transactions?${params}`;
     const firstPage = cached<TransactionPage>(firstPath);
     client.setQueryData<{ pages: TransactionPage[]; pageParams: string[] }>(query.queryKey, existing => {
@@ -240,7 +244,7 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
           <Icon name="chevron-down" size={13} color={colors.ink} />
         </MotionPressable>
       )}
-      {(!fund || tab === 'settings') && (
+      {fund && tab === 'settings' && (
         <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => {
           if (pendingAll.length > 0) {
             setPanel({ type: 'confirmLogout' });
@@ -354,6 +358,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
   const [kind, setKind] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [categoryIncludeChildren, setCategoryIncludeChildren] = useState(false);
   const [toast, setToast] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [visited, setVisited] = useState<Record<Tab, boolean>>({
@@ -401,12 +406,15 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
     initialData: () => cached<Recurring[]>(root + '/reports/recurring'), initialDataUpdatedAt: 0,
     enabled: tab === 'report' });
   const history = useInfiniteQuery({
-    queryKey: [root, 'history', month, kind, accountFilter, categoryFilter], initialPageParam: '',
+    queryKey: [root, 'history', month, kind, accountFilter, categoryFilter, categoryIncludeChildren], initialPageParam: '',
     queryFn: ({ pageParam }) => {
       const query = new URLSearchParams({ month });
       if (kind) query.set('kind', kind);
       if (accountFilter) query.set('accountId', accountFilter);
-      if (categoryFilter) query.set('categoryId', categoryFilter);
+      if (categoryFilter) {
+        query.set('categoryId', categoryFilter);
+        if (categoryIncludeChildren) query.set('includeChildren', 'true');
+      }
       if (pageParam) query.set('cursor', pageParam);
       return api<TransactionPage>(`${root}/transactions?${query}`);
     },
@@ -415,7 +423,10 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       const query = new URLSearchParams({ month });
       if (kind) query.set('kind', kind);
       if (accountFilter) query.set('accountId', accountFilter);
-      if (categoryFilter) query.set('categoryId', categoryFilter);
+      if (categoryFilter) {
+        query.set('categoryId', categoryFilter);
+        if (categoryIncludeChildren) query.set('includeChildren', 'true');
+      }
       const page = cached<TransactionPage>(`${root}/transactions?${query}`);
       return page ? { pages: [page], pageParams: [''] } : undefined;
     }, initialDataUpdatedAt: 0,
@@ -519,7 +530,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         <MonthControl month={month} change={setMonth} />
         {sharedStatus}
         {historyPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
-          <Options label="Loại giao dịch" value={kind} onChange={value => { setKind(value); if (value === 'transfer') setCategoryFilter(''); }} options={[
+          <Options label="Loại giao dịch" value={kind} onChange={value => { setKind(value); if (value === 'transfer') { setCategoryFilter(''); setCategoryIncludeChildren(false); } }} options={[
             { value: '', label: 'Tất cả' }, { value: 'expense', label: 'Chi' }, { value: 'income', label: 'Thu' }, { value: 'transfer', label: 'Chuyển' },
           ]} />
           {accountRows.length > 1 && <Options label="Nguồn tiền" value={accountFilter} onChange={setAccountFilter} options={[
@@ -527,9 +538,9 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
           ]} />}
           {Boolean(categoryFilter) && <View style={styles.activeFilter}>
             <Text style={styles.activeFilterText}>
-              Danh mục: {categoryRows.find(row => row.id === categoryFilter)?.name ?? 'Đang lọc'}
+              Danh mục: {categoryRows.find(row => row.id === categoryFilter)?.name ?? 'Đang lọc'}{categoryIncludeChildren ? ' (gồm mục con)' : ''}
             </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Bỏ lọc danh mục" onPress={() => setCategoryFilter('')} style={styles.clearFilter}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Bỏ lọc danh mục" onPress={() => { setCategoryFilter(''); setCategoryIncludeChildren(false); }} style={styles.clearFilter}>
               <Icon name="close-circle" size={18} color={colors.green} />
             </Pressable>
           </View>}
@@ -545,17 +556,18 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
         {sharedStatus}
         {reportPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
-          <Report monthly={monthly.data} summary={summary.data} recurring={recurring.data ?? []}
+          <Report monthly={monthly.data} summary={summary.data} categories={categoryRows} recurring={recurring.data ?? []}
             trend={[...trendMonths.map((trendMonth, index) => ({ month: trendMonth, data: previousMonths[index].data })),
               { month, data: monthly.data }]}
             monthControl={<MonthControl month={month} change={setMonth} />}
             goAccounts={() => changeTab('accounts')}
             selectMonth={setMonth}
-            selectCategory={id => {
+            selectCategory={(id, includeChildren) => {
               if (!id) return;
               setKind('expense');
               setAccountFilter('');
               setCategoryFilter(id);
+              setCategoryIncludeChildren(Boolean(includeChildren));
               changeTab('history');
             }}
             reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />
@@ -578,14 +590,12 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
           <FundSettings fund={fund} accounts={accountRows} categories={categoryRows}
             members={members.data ?? []} invitations={invitations.data ?? []}
             editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
-            editCategory={row => setPanel({ type: 'resource', item: { type: 'category', row } })}
+            manageCategories={() => setPanel({ type: 'categories' })}
             invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
             revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} />
         </View>}
       </ScrollView>
     </TabPane>
-    <FloatingDock tab={tab} changeTab={changeTab} canRecord={canRecord && activeAccount}
-      hasUpdate={update?.status === 'update'} openEntry={() => setPanel({ type: 'entry' })} />
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
       previous={panel.transaction} template={panel.template} close={close}
       saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
@@ -595,8 +605,29 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         void client.invalidateQueries({ queryKey: [root, 'categories'] });
         notify(`Đã thêm danh mục "${row.name}"`);
       }} />}
-    {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows} close={close}
-      saved={() => saved(panel.item.type === 'account' ? 'Đã lưu nguồn tiền' : 'Đã lưu danh mục')} />}
+    <FloatingDock tab={tab} entryActive={canRecord && panel?.type === 'entry'}
+      changeTab={next => {
+        if (panel?.type === 'entry') setPanel(null);
+        changeTab(next);
+      }}
+      canRecord={canRecord && activeAccount}
+      hasUpdate={update?.status === 'update'}
+      openEntry={() => {
+        if (panel?.type !== 'entry' || panel.transaction || panel.template) setPanel({ type: 'entry' });
+      }} />
+    {owner && panel?.type === 'categories' && <Sheet title="Quản lý danh mục" close={close}>
+      <CategoryManager categories={categoryRows}
+        editCategory={row => setPanel({ type: 'resource', item: { type: 'category', row }, returnTo: 'categories' })} />
+    </Sheet>}
+    {owner && panel?.type === 'resource' && <ResourceForm fund={fund} item={panel.item} categories={categoryRows}
+      close={() => setPanel(panel.returnTo === 'categories' ? { type: 'categories' } : null)}
+      saved={() => {
+        const backToCategories = panel.returnTo === 'categories';
+        const feedback = panel.item.type === 'account' ? 'Đã lưu nguồn tiền' : 'Đã lưu danh mục';
+        setPanel(backToCategories ? { type: 'categories' } : null);
+        void invalidate();
+        notify(feedback);
+      }} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}
       share={async url => { await Share.share({ message: url }); }} />}
     {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={msg => savedLocal(msg ?? 'Đã xóa giao dịch')} close={close}
@@ -637,12 +668,12 @@ function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: nu
   </MotionPressable>;
 }
 
-function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
-  tab: Tab; changeTab: (next: Tab) => void; canRecord: boolean; hasUpdate?: boolean; openEntry: () => void;
+function FloatingDock({ tab, entryActive = false, changeTab, canRecord, hasUpdate, openEntry }: {
+  tab: Tab; entryActive?: boolean; changeTab: (next: Tab) => void; canRecord: boolean; hasUpdate?: boolean; openEntry: () => void;
 }) {
   const reduced = useReduceMotion();
   const [innerWidth, setInnerWidth] = useState(0);
-  const activeIndex = dockItems.findIndex(item => item.id === tab);
+  const activeIndex = entryActive ? -1 : dockItems.findIndex(item => item.id === tab);
   const [pillX] = useState(() => new Animated.Value(0));
   const slotWidth = innerWidth > 0 ? innerWidth / dockItems.length : 0;
 
@@ -666,15 +697,15 @@ function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
         {dockItems.map(item => {
           if (item.id === 'entry') {
             return <MotionPressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
-              accessibilityState={{ disabled: !canRecord }} disabled={!canRecord}
+              accessibilityState={{ disabled: !canRecord, selected: entryActive }} disabled={!canRecord}
               onPress={openEntry} scaleTo={0.9} style={[styles.dockItem, !canRecord && { opacity: 0.35 }]}>
-              <View style={styles.dockCenterPlus}>
+              <View style={[styles.dockCenterPlus, entryActive && styles.dockCenterPlusActive]}>
                 <Icon name="add" size={24} color={colors.white} />
               </View>
             </MotionPressable>;
           }
           const tabId = item.id;
-          const selected = tabId === tab;
+          const selected = !entryActive && tabId === tab;
           return <MotionPressable key={tabId} accessibilityRole="tab" accessibilityLabel={item.label}
             accessibilityState={{ selected }} onPress={() => changeTab(tabId)}
             scaleTo={0.94} style={styles.dockItem}>
@@ -861,12 +892,13 @@ const styles = StyleSheet.create({
   updateProgressFill: { height: 7, backgroundColor: colors.ink },
   newBadge: { backgroundColor: colors.ink, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   newBadgeText: { color: colors.white, fontSize: 11, fontWeight: '600' },
-  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, zIndex: 15 },
+  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, zIndex: 25 },
   dockBar: { borderRadius: 30, padding: 5, ...glassPillSurface },
   dockInner: { flexDirection: 'row', alignItems: 'center', position: 'relative' },
   dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.ink },
   dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
   dockCenterPlus: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
+  dockCenterPlusActive: { transform: [{ scale: 1.06 }], borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)' },
   dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
   dockLabelActive: { color: colors.white, fontWeight: '700' },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',

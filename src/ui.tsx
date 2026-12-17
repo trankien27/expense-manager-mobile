@@ -190,7 +190,7 @@ export const styles = StyleSheet.create({
   error: { flexDirection: 'row', gap: 7, alignItems: 'center', padding: 12, borderRadius: 16, backgroundColor: 'rgba(9, 9, 11, 0.08)', borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.16)' },
   errorText: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '500' },
   card: { padding: space.md, borderRadius: 24, gap: space.md, ...glassSurface },
-  toastWrap: { position: 'absolute', left: space.md, right: space.md, bottom: 102, alignItems: 'center', zIndex: 20 },
+  toastWrap: { position: 'absolute', left: space.md, right: space.md, bottom: 102, alignItems: 'center', zIndex: 30 },
   toast: { flexDirection: 'row', alignItems: 'center', gap: space.xs, ...glassDarkSurface,
     paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   toastText: { color: colors.white, fontSize: typeSize.body, fontWeight: '500' },
