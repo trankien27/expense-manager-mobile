@@ -167,6 +167,7 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   const [tab, setTab] = useState<Tab>('overview');
   const [panel, setPanel] = useState<ModalState | null>(null);
   const [error, setError] = useState('');
+  const [refreshingFunds, setRefreshingFunds] = useState(false);
   const [manualSyncing, setManualSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
@@ -261,7 +262,10 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
           update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
           checkUpdate={() => void update.refetch()} /> :
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
-          refreshControl={<RefreshControl refreshing={funds.isRefetching} onRefresh={() => void funds.refetch()} tintColor={colors.ink} />}>
+          refreshControl={<RefreshControl refreshing={refreshingFunds} onRefresh={() => {
+            setRefreshingFunds(true);
+            void funds.refetch().finally(() => setRefreshingFunds(false));
+          }} tintColor={colors.ink} />}>
           <FadeSlide offset={10}>
             <View style={styles.fundSelectIntro}>
               <Text accessibilityRole="header" style={styles.pageTitle}>Chọn quỹ để vào</Text>
