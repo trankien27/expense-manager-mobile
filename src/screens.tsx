@@ -6,7 +6,8 @@ import { CategoryIcon } from './category-icons';
 import { accountLabel, dayHeading, formatMoney, kindLabel, message, monthLabel, roleLabel, shortDate, shiftMonth, today } from './domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction } from './domain';
 import { radius, space } from './design';
-import { Action, Card, cardShadow, colors, Empty, ErrorNote, Field, Icon, IconButton, SectionTitle } from './ui';
+import { AnimatedBar, AnimatedProgress, FadeSlide, MotionPressable } from './motion';
+import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, SectionTitle } from './ui';
 
 export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void }) {
   const [register, setRegister] = useState(false);
@@ -65,45 +66,80 @@ export function Overview({ summary, monthly, recent, accounts, categories, goHis
   goHistory: () => void; goAccounts: () => void; addAccount?: () => void; selectTransaction?: (row: Transaction) => void;
 }) {
   const [hideBalance, setHideBalance] = useState(false);
+  const activeWallets = summary?.accounts.filter(row => !row.archivedAt).slice(0, 2) ?? [];
   return <>
-    {summary && <View style={styles.homeBalance}>
+    {summary && <FadeSlide offset={10}><View style={styles.heroDark}>
       <View style={styles.split}>
         <Pressable accessibilityRole="button" accessibilityLabel="Xem tài khoản" onPress={goAccounts}
           style={({ pressed }) => [styles.balanceTitleBtn, pressed && styles.pressed]}>
-          <Text style={styles.homeBalanceLabel}>Số dư khả dụng</Text>
-          <Icon name="chevron-forward" size={18} color={colors.muted} />
+          <Text style={styles.heroLabel}>Số dư khả dụng</Text>
+          <Icon name="chevron-forward" size={16} color="rgba(255,255,255,0.65)" />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
-          onPress={() => setHideBalance(value => !value)}
-          style={({ pressed }) => [styles.eyeButton, pressed && styles.pressed]}>
-          <Icon name={hideBalance ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
-        </Pressable>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={hideBalance ? 'Hiện số dư' : 'Ẩn số dư'}
+          onPress={() => setHideBalance(value => !value)} scaleTo={0.92} style={styles.eyeButtonDark}>
+          <Icon name={hideBalance ? 'eye-off-outline' : 'eye-outline'} size={18} color={colors.white} />
+        </MotionPressable>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="Xem chi tiết tài khoản" onPress={goAccounts}
         style={({ pressed }) => [pressed && styles.pressed]}>
-        <Text selectable={!hideBalance} style={styles.homeBalanceAmount}>
+        <Text selectable={!hideBalance} style={styles.heroAmount}>
           {hideBalance ? '•••••••• ₫' : formatMoney(summary.totalBalance)}
         </Text>
       </Pressable>
-      <View style={styles.homeDivider} />
-      <View style={styles.split}><Text style={styles.hint}>{summary.accounts.length} nguồn tiền</Text><Text style={styles.hint}>Cập nhật {shortDate(summary.asOf)}</Text></View>
-    </View>}
-    {monthly && <Card><View style={styles.split}><SectionTitle>Thu chi tháng này</SectionTitle>
-      <Icon name="stats-chart-outline" color={colors.green} /></View>
-      <View style={styles.metrics}>
-        <Metric title="Tiền thu" value={monthly.totalIncome} tone="income" />
-        <Metric title="Tiền chi" value={monthly.totalExpense} tone="expense" />
-      </View></Card>}
-    <Card><View style={styles.split}><SectionTitle>Tính năng thường dùng</SectionTitle>
-      <Icon name="flash-outline" color={colors.green} /></View>
-      <View style={styles.quickLinks}>
-        <Pressable accessibilityRole="button" onPress={goHistory} style={({ pressed }) => [styles.quickLink, pressed && styles.pressed]}><Icon name="time-outline" size={26} /><Text style={styles.quickLabel}>Lịch sử</Text></Pressable>
-        <Pressable accessibilityRole="button" onPress={goAccounts} style={({ pressed }) => [styles.quickLink, pressed && styles.pressed]}><Icon name="wallet-outline" size={26} /><Text style={styles.quickLabel}>Tài khoản</Text></Pressable>
-        {addAccount && <Pressable accessibilityRole="button" onPress={addAccount} style={({ pressed }) => [styles.quickLink, pressed && styles.pressed]}><Icon name="add-circle-outline" size={26} /><Text style={styles.quickLabel}>Thêm nguồn</Text></Pressable>}
-      </View></Card>
-    <HistoryCard title="Giao dịch gần đây" rows={recent} accounts={accounts} categories={categories}
-      select={selectTransaction}
-      end={<Action label="Xem lịch sử" tone="light" icon="arrow-forward" onPress={goHistory} />} />
+      {monthly && <View style={styles.heroMetrics}>
+        <View style={styles.heroMetricBox}>
+          <View style={styles.heroMetricHead}>
+            <Icon name="arrow-down-outline" size={14} color="rgba(255,255,255,0.75)" />
+            <Text style={styles.heroMetricLabel}>Thu tháng</Text>
+          </View>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={styles.heroMetricValue}>+{formatMoney(monthly.totalIncome)}</Text>
+        </View>
+        <View style={styles.heroMetricBox}>
+          <View style={styles.heroMetricHead}>
+            <Icon name="arrow-up-outline" size={14} color="rgba(255,255,255,0.75)" />
+            <Text style={styles.heroMetricLabel}>Chi tháng</Text>
+          </View>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={styles.heroMetricValue}>−{formatMoney(monthly.totalExpense)}</Text>
+        </View>
+      </View>}
+      <View style={styles.heroFooter}>
+        <Text style={styles.heroFootText}>{summary.accounts.length} nguồn tiền</Text>
+        <Text style={styles.heroFootText}>Cập nhật {shortDate(summary.asOf)}</Text>
+      </View>
+    </View></FadeSlide>}
+    {activeWallets.length > 0 && <FadeSlide delay={55} offset={12}>
+      <View style={styles.walletStrip}>
+        {activeWallets.map(row => (
+          <MotionPressable key={row.id} accessibilityRole="button" accessibilityLabel={row.name}
+            onPress={goAccounts} scaleTo={0.97} style={styles.walletTile}>
+            <View style={styles.split}>
+              <View style={styles.walletTileIcon}>
+                <Icon name={row.kind === 'cash' ? 'cash-outline' : 'card-outline'} size={18} color={colors.ink} />
+              </View>
+              <Text style={styles.walletKind}>{accountLabel[row.kind]}</Text>
+            </View>
+            <View style={{ gap: 2 }}>
+              <Text numberOfLines={1} style={styles.walletTileName}>{row.name}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.walletTileAmount}>
+                {hideBalance ? '•••••• ₫' : formatMoney(row.balance)}
+              </Text>
+            </View>
+          </MotionPressable>
+        ))}
+        {activeWallets.length === 1 && addAccount && (
+          <MotionPressable accessibilityRole="button" accessibilityLabel="Thêm nguồn tiền"
+            onPress={addAccount} scaleTo={0.97} style={[styles.walletTile, styles.walletTileAdd]}>
+            <Icon name="add-circle-outline" size={24} color={colors.ink} />
+            <Text style={styles.walletTileName}>Thêm nguồn tiền</Text>
+          </MotionPressable>
+        )}
+      </View>
+    </FadeSlide>}
+    <FadeSlide delay={110} offset={12}>
+      <HistoryCard title="Giao dịch gần đây" rows={recent} accounts={accounts} categories={categories}
+        select={selectTransaction}
+        end={<Action label="Xem lịch sử" tone="light" icon="arrow-forward" onPress={goHistory} />} />
+    </FadeSlide>
   </>;
 }
 
@@ -119,8 +155,8 @@ export function AccountsView({ summary, fund, accounts, addAccount, editAccount 
         <Text style={styles.hint}>{accountLabel[row.kind]} · {row.archivedAt ? 'Ngừng dùng' : 'Đang dùng'}</Text></View>
       <View style={{ alignItems: 'flex-end', gap: 3 }}><Text style={styles.amount}>{formatMoney(row.balance)}</Text>
         {item && editAccount && <Text style={styles.linkText}>Chi tiết</Text>}</View></>;
-    return item && editAccount ? <Pressable key={row.id} accessibilityRole="button" onPress={() => editAccount(item)}
-      style={({ pressed }) => [styles.accountRow, pressed && styles.pressed]}>{body}</Pressable>
+    return item && editAccount ? <MotionPressable key={row.id} accessibilityRole="button" onPress={() => editAccount(item)}
+      scaleTo={0.985} style={styles.accountRow}>{body}</MotionPressable>
       : <View key={row.id} style={styles.accountRow}>{body}</View>;
   };
   return <>
@@ -141,11 +177,10 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
   const accountName = (id: string | null) => accounts.find(row => row.id === id)?.name ?? 'Nguồn tiền';
   const renderRow = (row: Transaction) => {
     const direction = row.kind === 'income' ? '+' : row.kind === 'expense' ? '−' : '';
-    const amountColor = row.kind === 'income' ? colors.income : row.kind === 'expense' ? colors.danger : colors.green;
     const category = categories.find(item => item.id === row.categoryId);
     const content = <>
       {category && row.kind !== 'transfer' ? <CategoryIcon name={category.name} kind={category.kind} size={39} />
-        : <View style={styles.symbol}><Icon name={row.kind === 'transfer' ? 'swap-horizontal-outline' : row.kind === 'income' ? 'arrow-down-outline' : 'arrow-up-outline'} size={18} color={amountColor} /></View>}
+        : <View style={styles.symbol}><Icon name={row.kind === 'transfer' ? 'swap-horizontal-outline' : row.kind === 'income' ? 'arrow-down-outline' : 'arrow-up-outline'} size={18} color={colors.ink} /></View>}
       <View style={styles.rowBody}><Text style={styles.rowTitle}>{row.note || category?.name || kindLabel[row.kind]}</Text>
         <Text style={styles.hint}>{row.kind === 'transfer'
           ? `${accountName(row.accountId)} → ${accountName(row.targetAccountId)}`
@@ -153,17 +188,19 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
         {!grouped && <Text style={styles.hint}>{shortDate(row.occurredOn)}</Text>}
         {row.syncStatus && <View style={styles.syncTag}>
           <Icon name={row.syncStatus === 'failed' ? 'alert-circle-outline' : 'cloud-upload-outline'} size={12}
-            color={row.syncStatus === 'failed' ? colors.danger : colors.green} />
-          <Text style={[styles.syncTagText, row.syncStatus === 'failed' && { color: colors.danger }]}>
+            color={colors.ink} />
+          <Text style={styles.syncTagText}>
             {row.syncStatus === 'failed' ? 'Đồng bộ lỗi' : 'Chờ đồng bộ'}
           </Text>
         </View>}
       </View>
-      <Text style={[styles.amount, { color: amountColor }]}>{direction}{formatMoney(row.amount)}</Text>
+      <View style={row.kind === 'income' ? styles.incomeAmountPill : undefined}>
+        <Text style={[styles.amount, row.kind === 'transfer' && { color: colors.muted }]}>{direction}{formatMoney(row.amount)}</Text>
+      </View>
       {select && <Icon name="chevron-forward" size={14} color={colors.muted} />}
     </>;
-    return select ? <Pressable key={row.id} accessibilityRole="button" onPress={() => select(row)}
-      style={({ pressed }) => [styles.dataRow, pressed && styles.pressed]}>{content}</Pressable>
+    return select ? <MotionPressable key={row.id} accessibilityRole="button" onPress={() => select(row)}
+      scaleTo={0.985} style={styles.dataRow}>{content}</MotionPressable>
       : <View key={row.id} style={styles.dataRow}>{content}</View>;
   };
 
@@ -197,13 +234,6 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
   </Card>;
 }
 
-function Metric({ title, value, detail, tone }: { title: string; value: string; detail?: string; tone?: 'income' | 'expense' }) {
-  return <View style={[styles.metric, tone === 'income' && styles.metricIncome, tone === 'expense' && styles.metricExpense]}>
-    <Text style={styles.hint}>{title}</Text><Text adjustsFontSizeToFit numberOfLines={1} style={styles.metricValue}>{formatMoney(value)}</Text>
-    {detail && <Text style={styles.hint}>{detail}</Text>}
-  </View>;
-}
-
 type TrendMonth = { month: string; data?: Monthly };
 
 function shortMoney(amount: string) {
@@ -225,8 +255,6 @@ export function Report({ monthly, summary, monthControl, trend, recurring, goAcc
   const comparison = previous === 0
     ? 'Tháng trước chưa có chi tiêu'
     : `${percentChange! > 0 ? '↑' : percentChange! < 0 ? '↓' : '='} ${Math.abs(percentChange!)}% so với ${monthly.comparison.partialMonth ? 'cùng kỳ tháng trước' : 'tháng trước'}`;
-  const comparisonColor = percentChange === null || percentChange === 0 ? colors.muted
-    : percentChange > 0 ? colors.danger : '#16855a';
   const sorted = [...monthly.expenseByCategory].sort((a, b) => Number(b.amount) - Number(a.amount));
   const categories = sorted.length > 4
     ? [...sorted.slice(0, 4), { categoryId: 'other', name: 'Danh mục khác', amount: String(sorted.slice(4).reduce((sum, row) => sum + Number(row.amount), 0)) }]
@@ -235,79 +263,80 @@ export function Report({ monthly, summary, monthControl, trend, recurring, goAcc
     ? [Number(row.data.totalIncome), Number(row.data.totalExpense)] : []));
   return <>
     <View style={styles.reportMonth}>{monthControl}</View>
-    <View style={styles.reportMainCard}>
-      <Text style={styles.reportEyebrow}>ĐÃ CHI THÁNG NÀY</Text>
-      <Text selectable adjustsFontSizeToFit numberOfLines={1} style={styles.reportExpense}>{formatMoney(monthly.totalExpense)}</Text>
-      <View style={[styles.reportCompare, { backgroundColor: percentChange !== null && percentChange > 0 ? '#fff0f0' : '#e8f8f0' }]}>
-        <Text style={[styles.reportCompareText, { color: comparisonColor }]}>{comparison}</Text>
+    <FadeSlide offset={10}><View style={styles.heroDark}>
+      <Text style={styles.heroEyebrow}>ĐÃ CHI THÁNG NÀY</Text>
+      <Text selectable adjustsFontSizeToFit numberOfLines={1} style={styles.heroAmount}>{formatMoney(monthly.totalExpense)}</Text>
+      <View style={styles.reportCompareDark}>
+        <Text style={styles.reportCompareDarkText}>{comparison}</Text>
       </View>
-      <View style={styles.reportDivider} />
-      <View style={styles.reportMetrics}>
-        <View style={styles.reportMetric}><Icon name="arrow-down-circle-outline" size={22} color="#16855a" />
-          <View style={styles.reportMetricBody}><Text style={styles.reportMetricLabel}>Thu</Text>
-            <Text style={[styles.reportMetricValue, { color: '#16855a' }]} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(monthly.totalIncome)}</Text></View></View>
-        <View style={styles.reportMetric}><Icon name="stats-chart-outline" size={22} color={colors.green} />
-          <View style={styles.reportMetricBody}><Text style={styles.reportMetricLabel}>Chênh lệch</Text>
-            <Text style={[styles.reportMetricValue, { color: Number(monthly.net) < 0 ? colors.danger : '#16855a' }]} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(monthly.net)}</Text></View></View>
+      <View style={styles.heroMetrics}>
+        <View style={styles.heroMetricBox}>
+          <Text style={styles.heroMetricLabel}>Tổng thu</Text>
+          <Text style={styles.heroMetricValue} numberOfLines={1} adjustsFontSizeToFit>+{formatMoney(monthly.totalIncome)}</Text>
+        </View>
+        <View style={styles.heroMetricBox}>
+          <Text style={styles.heroMetricLabel}>Chênh lệch</Text>
+          <Text style={styles.heroMetricValue} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(monthly.net)}</Text>
+        </View>
       </View>
-    </View>
-    <Card><SectionTitle>Chi theo danh mục</SectionTitle>
+    </View></FadeSlide>
+    <FadeSlide delay={60} offset={12}><Card><SectionTitle>Chi theo danh mục</SectionTitle>
       {categories.length ? categories.map(row => {
         const percentage = expense > 0 ? Math.round(Number(row.amount) / expense * 100) : 0;
         const drillable = Boolean(selectCategory && row.categoryId && row.categoryId !== 'other');
         const body = <>
           <View style={styles.reportCategoryHeader}>
-            {row.categoryId === 'other' ? <View style={styles.reportOtherIcon}><Icon name="ellipsis-horizontal" size={18} color={colors.amber} /></View>
+            {row.categoryId === 'other' ? <View style={styles.reportOtherIcon}><Icon name="ellipsis-horizontal" size={18} color={colors.ink} /></View>
               : <CategoryIcon name={row.name} size={34} />}
             <Text style={styles.reportCategoryName} numberOfLines={1}>{row.name}</Text>
             <Text style={styles.reportCategoryAmount}>{formatMoney(row.amount)}</Text>
             <Text style={styles.reportCategoryPercent}>{percentage}%</Text>
             {drillable && <Icon name="chevron-forward" size={14} color={colors.muted} />}
           </View>
-          <View style={styles.reportCategoryTrack}><View style={[styles.reportCategoryFill, { width: `${percentage}%` }]} /></View>
+          <View style={styles.reportCategoryTrack}><AnimatedProgress percent={percentage} style={styles.reportCategoryFill} /></View>
         </>;
         return drillable
-          ? <Pressable key={row.categoryId ?? 'none'} accessibilityRole="button" accessibilityLabel={`Xem giao dịch ${row.name}`}
-            onPress={() => selectCategory!(row.categoryId)} style={({ pressed }) => [styles.reportCategory, pressed && styles.pressed]}>{body}</Pressable>
+          ? <MotionPressable key={row.categoryId ?? 'none'} accessibilityRole="button" accessibilityLabel={`Xem giao dịch ${row.name}`}
+            onPress={() => selectCategory!(row.categoryId)} scaleTo={0.985} style={styles.reportCategory}>{body}</MotionPressable>
           : <View key={row.categoryId ?? 'none'} style={styles.reportCategory}>{body}</View>;
       }) : <Empty title="Chưa có khoản chi trong tháng" detail="Ghi khoản chi đầu tiên để xem danh mục sử dụng tiền." icon="bar-chart-outline" />}
-    </Card>
-    <Card><View style={styles.split}><SectionTitle>Xu hướng thu chi</SectionTitle>
-      <View style={styles.reportLegend}><View style={[styles.reportLegendDot, { backgroundColor: colors.green }]} /><Text style={styles.reportLegendText}>Thu</Text>
-        <View style={[styles.reportLegendDot, { backgroundColor: '#f46b75' }]} /><Text style={styles.reportLegendText}>Chi</Text></View></View>
+    </Card></FadeSlide>
+    <FadeSlide delay={110} offset={12}><Card><View style={styles.split}><SectionTitle>Xu hướng thu chi</SectionTitle>
+      <View style={styles.reportLegend}><View style={[styles.reportLegendDot, { backgroundColor: colors.ink }]} /><Text style={styles.reportLegendText}>Thu</Text>
+        <View style={[styles.reportLegendDot, { backgroundColor: '#a1a1aa' }]} /><Text style={styles.reportLegendText}>Chi</Text></View></View>
       {trend.some(row => row.data) ? <View style={styles.reportChart}>
         {trend.map(row => {
           const income = Number(row.data?.totalIncome ?? 0);
           const outgo = Number(row.data?.totalExpense ?? 0);
           const active = row.month === monthly.month;
-          return <Pressable key={row.month} accessibilityRole="button" disabled={!selectMonth}
-            onPress={() => selectMonth?.(row.month)}
-            style={({ pressed }) => [styles.reportChartGroup, active && styles.reportChartGroupActive, pressed && styles.pressed]}
+          const incHeight = income > 0 ? Math.max(4, income / maxTrend * 83) : row.data ? 0 : 3;
+          const outHeight = outgo > 0 ? Math.max(4, outgo / maxTrend * 83) : row.data ? 0 : 3;
+          return <MotionPressable key={row.month} accessibilityRole="button" disabled={!selectMonth}
+            onPress={() => selectMonth?.(row.month)} scaleTo={0.94}
+            style={[styles.reportChartGroup, active && styles.reportChartGroupActive]}
             accessibilityLabel={row.data
               ? `${monthLabel(row.month)}: thu ${formatMoney(String(income))}, chi ${formatMoney(String(outgo))}`
               : `${monthLabel(row.month)}: chưa tải dữ liệu`}>
             <View style={styles.reportChartBars}>
               <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{income > 0 ? shortMoney(String(income)) : ''}</Text>
-                <View style={[styles.reportChartBar, { height: income > 0 ? Math.max(4, income / maxTrend * 83) : row.data ? 0 : 3,
-                  backgroundColor: row.data ? colors.green : colors.border }]} /></View>
+                <AnimatedBar height={incHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? colors.ink : colors.border }]} /></View>
               <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{outgo > 0 ? shortMoney(String(outgo)) : ''}</Text>
-                <View style={[styles.reportChartBar, { height: outgo > 0 ? Math.max(4, outgo / maxTrend * 83) : row.data ? 0 : 3,
-                  backgroundColor: row.data ? '#f46b75' : colors.border }]} /></View>
+                <AnimatedBar height={outHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? '#a1a1aa' : colors.border }]} /></View>
             </View>
             <Text style={[styles.reportChartMonth, active && styles.reportChartMonthActive]}>T{Number(row.month.slice(5))}</Text>
-          </Pressable>;
+          </MotionPressable>;
         })}
       </View> : <Text style={styles.hint}>Chưa có dữ liệu xu hướng.</Text>}
       <Text style={styles.reportChartCaption}>{trend.some(row => !row.data) ? 'Một số tháng chưa tải được' :
         `${monthLabel(monthly.month)} · Thu ${shortMoney(monthly.totalIncome)} · Chi ${shortMoney(monthly.totalExpense)}`}</Text>
-    </Card>
-    {summary && <Pressable accessibilityRole="button" accessibilityLabel="Xem tài sản hiện có" onPress={goAccounts}
-      style={({ pressed }) => [styles.reportAsset, pressed && styles.pressed]}>
+    </Card></FadeSlide>
+    {summary && <MotionPressable accessibilityRole="button" accessibilityLabel="Xem tài sản hiện có" onPress={goAccounts}
+      scaleTo={0.98} style={styles.reportAsset}>
       <View style={styles.reportAssetIcon}><Icon name="wallet-outline" size={25} /></View>
       <View style={styles.reportAssetBody}><Text style={styles.reportAssetLabel}>Tài sản hiện có</Text>
         <Text selectable style={styles.reportAssetAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(summary.totalBalance)}</Text></View>
       <Icon name="chevron-forward" color={colors.muted} />
-    </Pressable>}
+    </MotionPressable>}
     {recurring.length > 0 && <Card><SectionTitle>Khoản chi lặp lại</SectionTitle>
       {recurring.map(row => <View key={`${row.categoryId}-${row.note}`} style={styles.split}>
         <View style={styles.rowBody}><Text style={styles.rowTitle}>{row.note}</Text>
@@ -349,78 +378,84 @@ export function FundSettings({ fund, accounts, categories, members, invitations,
 }
 
 function SettingRow({ title, detail, leading, onPress }: { title: string; detail: string; leading?: ReactNode; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.dataRow, pressed && styles.pressed]}>
+  return <MotionPressable accessibilityRole="button" onPress={onPress} scaleTo={0.985} style={styles.dataRow}>
     {leading}
     <View style={styles.rowBody}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.hint}>{detail}</Text></View>
     <Icon name="chevron-forward" size={16} />
-  </Pressable>;
+  </MotionPressable>;
 }
 
 export const styles = StyleSheet.create({
   session: { width: '100%', maxWidth: 520, alignSelf: 'center', padding: 16, paddingTop: 32, gap: 16 },
-  masthead: { backgroundColor: colors.deep, borderRadius: 16, padding: 24, gap: 12, alignItems: 'flex-start' },
+  masthead: { borderRadius: 28, padding: 24, gap: 12, alignItems: 'flex-start', ...glassDarkSurface },
   logo: { width: 56, height: 56, borderRadius: 16 },
-  brandTitle: { fontSize: 32, lineHeight: 40, fontWeight: '700', color: colors.white, letterSpacing: -1.5 },
-  brandSub: { fontSize: 14, color: '#dce8ff' },
+  brandTitle: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: colors.white, letterSpacing: -1.2 },
+  brandSub: { fontSize: 14, color: 'rgba(255,255,255,0.72)' },
   month: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  monthLabel: { fontSize: 16, fontWeight: '500', color: colors.ink },
-  homeBalance: { padding: space.md, borderRadius: radius.card, backgroundColor: colors.white, gap: space.sm, ...cardShadow },
+  monthLabel: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  heroDark: { padding: 20, borderRadius: 28, gap: 12, ...glassDarkSurface },
+  heroEyebrow: { color: 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '700', letterSpacing: 0.8 },
+  heroLabel: { color: 'rgba(255,255,255,0.78)', fontSize: 13, fontWeight: '500' },
+  heroAmount: { fontSize: 32, color: colors.white, fontWeight: '700', letterSpacing: -1.2 },
+  heroMetrics: { flexDirection: 'row', gap: 10, paddingTop: 4 },
+  heroMetricBox: { flex: 1, padding: 12, borderRadius: 18, gap: 4, backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },
+  heroMetricHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  heroMetricLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '500' },
+  heroMetricValue: { color: colors.white, fontSize: 15, fontWeight: '700' },
+  heroFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10,
+    borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)' },
+  heroFootText: { color: 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '500' },
+  eyeButtonDark: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  walletStrip: { flexDirection: 'row', gap: 12 },
+  walletTile: { flex: 1, padding: 14, borderRadius: 22, gap: 10, minHeight: 108, justifyContent: 'space-between', ...glassSurface },
+  walletTileAdd: { alignItems: 'center', justifyContent: 'center', gap: 6, borderStyle: 'dashed', borderColor: 'rgba(9,9,11,0.22)' },
+  walletTileIcon: { width: 34, height: 34, borderRadius: 12, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  walletKind: { fontSize: 11, fontWeight: '600', color: colors.muted },
+  walletTileName: { fontSize: 12, fontWeight: '500', color: colors.muted },
+  walletTileAmount: { fontSize: 16, fontWeight: '700', color: colors.ink },
   balanceTitleBtn: { flexDirection: 'row', alignItems: 'center', gap: space.xxs, minHeight: 36 },
-  eyeButton: { width: 40, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
-  homeBalanceLabel: { color: colors.green, fontSize: 15, fontWeight: '500' },
-  homeBalanceAmount: { fontSize: 32, color: colors.ink, fontWeight: '700', letterSpacing: -1.4 },
-  homeDivider: { height: 1, backgroundColor: colors.border },
-  accountHero: { padding: space.md, borderRadius: radius.card, backgroundColor: colors.white, gap: space.xs, ...cardShadow },
-  accountHeroLabel: { color: colors.muted, fontSize: 15 },
-  accountHeroAmount: { color: colors.ink, fontSize: 32, fontWeight: '700', letterSpacing: -1 },
-  accountHeroHint: { color: colors.muted, fontSize: 13 },
-  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  accountHero: { padding: 20, borderRadius: 28, gap: space.xs, ...glassDarkSurface },
+  accountHeroLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 14 },
+  accountHeroAmount: { color: colors.white, fontSize: 32, fontWeight: '700', letterSpacing: -1 },
+  accountHeroHint: { color: 'rgba(255,255,255,0.65)', fontSize: 13 },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
   accountSymbol: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
-  accountName: { color: colors.ink, fontSize: 16, fontWeight: '500' },
-  linkText: { color: colors.green, fontSize: 11, fontWeight: '500' },
-  smallAdd: { backgroundColor: colors.green, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  reportMonth: { alignSelf: 'center', width: '100%', maxWidth: 280, backgroundColor: colors.white,
-    borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 3, ...cardShadow },
-  reportMainCard: { backgroundColor: colors.white, borderRadius: radius.card, padding: space.md, gap: space.xs, ...cardShadow },
-  reportEyebrow: { color: colors.muted, fontSize: 13, fontWeight: '500', letterSpacing: 0.5 },
-  reportExpense: { color: colors.danger, fontSize: 32, fontWeight: '700', letterSpacing: -1.2 },
-  reportCompare: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 7 },
-  reportCompareText: { fontSize: 12, fontWeight: '500' },
-  reportDivider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
-  reportMetrics: { flexDirection: 'row', gap: 10 },
-  reportMetric: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
-  reportMetricBody: { flex: 1, gap: 3 },
-  reportMetricLabel: { color: colors.muted, fontSize: 12 },
-  reportMetricValue: { fontSize: 16, fontWeight: '500' },
+  accountName: { color: colors.ink, fontSize: 16, fontWeight: '600' },
+  linkText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
+  smallAdd: { backgroundColor: colors.ink, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  reportMonth: { alignSelf: 'center', width: '100%', maxWidth: 280, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 4, ...glassPillSurface },
+  reportCompareDark: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: 'rgba(255,255,255,0.14)' },
+  reportCompareDarkText: { fontSize: 11, fontWeight: '600', color: colors.white },
   reportCategory: { gap: 6, marginTop: 13 },
   reportCategoryHeader: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  reportOtherIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#fff0c9', alignItems: 'center', justifyContent: 'center' },
-  reportCategoryName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '500' },
-  reportCategoryAmount: { color: colors.ink, fontSize: 12, fontWeight: '500' },
+  reportOtherIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  reportCategoryName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '600' },
+  reportCategoryAmount: { color: colors.ink, fontSize: 12, fontWeight: '700' },
   reportCategoryPercent: { color: colors.muted, fontSize: 12, minWidth: 32, textAlign: 'right' },
-  reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: '#e4e9f2', marginLeft: 41 },
-  reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: '#f46b75' },
+  reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(9,9,11,0.08)', marginLeft: 41 },
+  reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: colors.ink },
   reportLegend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   reportLegendDot: { width: 8, height: 8, borderRadius: 3, marginLeft: 5 },
   reportLegendText: { color: colors.muted, fontSize: 11 },
-  reportChart: { height: 141, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderColor: colors.border,
+  reportChart: { height: 141, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderColor: colors.hairline,
     paddingTop: 12 },
-  reportChartGroup: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', minWidth: 0, borderRadius: radius.chip, paddingVertical: 2 },
+  reportChartGroup: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', minWidth: 0, borderRadius: 12, paddingVertical: 3 },
   reportChartGroupActive: { backgroundColor: colors.light },
   reportChartBars: { height: 109, flexDirection: 'row', alignItems: 'flex-end', gap: 3 },
   reportChartColumn: { height: 109, alignItems: 'center', justifyContent: 'flex-end' },
-  reportChartValue: { fontSize: 11, fontWeight: '500', color: colors.ink, minHeight: 18 },
+  reportChartValue: { fontSize: 11, fontWeight: '600', color: colors.ink, minHeight: 18 },
   reportChartBar: { width: 12, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   reportChartMonth: { height: 20, marginTop: 4, color: colors.muted, fontSize: 11, fontWeight: '500' },
-  reportChartMonthActive: { color: colors.green, fontWeight: '700' },
+  reportChartMonthActive: { color: colors.ink, fontWeight: '700' },
   reportChartCaption: { color: colors.muted, fontSize: 12, textAlign: 'center' },
-  reportAsset: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: colors.white,
-    borderRadius: radius.card, padding: space.md, ...cardShadow },
-  reportAssetIcon: { width: 42, height: 42, borderRadius: radius.control, backgroundColor: colors.light,
-    alignItems: 'center', justifyContent: 'center' },
+  reportAsset: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: 24, padding: space.md, ...glassSurface },
+  reportAssetIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   reportAssetBody: { flex: 1, gap: 3 },
   reportAssetLabel: { color: colors.muted, fontSize: 13, fontWeight: '500' },
-  reportAssetAmount: { color: colors.green, fontSize: 22, fontWeight: '700' },
+  reportAssetAmount: { color: colors.ink, fontSize: 22, fontWeight: '700' },
+  incomeAmountPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: colors.light },
   split: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
   categoryReportName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   metrics: { flexDirection: 'row', gap: 9 },

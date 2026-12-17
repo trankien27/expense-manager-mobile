@@ -81,11 +81,17 @@ export function CategoryIcon({ name, kind = 'expense', size = 42 }: {
   name: string; kind?: 'expense' | 'income'; size?: number;
 }) {
   const visual = categoryVisual(name, kind);
-  return <View style={[styles.tile, { width: size, height: size, borderRadius: Math.round(size * 0.28), backgroundColor: visual.background }]}>
-    <Icon name={visual.icon} size={Math.round(size * 0.54)} color={visual.color} />
+  return <View style={[styles.tile, { width: size, height: size, borderRadius: Math.round(size * 0.32) }]}>
+    <Icon name={visual.icon} size={Math.round(size * 0.5)} color="#18181b" />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  tile: { alignItems: 'center', justifyContent: 'center' },
+  tile: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(9, 9, 11, 0.055)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+  },
 });

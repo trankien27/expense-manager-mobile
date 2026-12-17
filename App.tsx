@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, AppState, Linking, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, Animated, AppState, Easing, Linking, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
@@ -12,22 +12,22 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { InviteForm, memberRoles, NewFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
+import { FadeSlide, LaunchScreen, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './src/motion';
 import { AccountsView, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
 import {
   deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
   retryFailedMutations, subscribePending, triggerSync,
 } from './src/sync';
-import { Action, Card, cardShadow, colors, Empty, ErrorNote, Field, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
+import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
 import type { IconName } from './src/ui';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
-const tabs: ReadonlyArray<{ id: Tab | 'entry'; label: string; icon: IconName }> = [
+const dockTabs: ReadonlyArray<{ id: Exclude<Tab, 'history'>; label: string; icon: IconName }> = [
   { id: 'overview', label: 'Tổng quan', icon: 'home-outline' },
-  { id: 'accounts', label: 'Tài khoản', icon: 'wallet-outline' },
-  { id: 'entry', label: 'Ghi chép', icon: 'add' },
+  { id: 'accounts', label: 'Ví', icon: 'wallet-outline' },
   { id: 'report', label: 'Báo cáo', icon: 'pie-chart-outline' },
   { id: 'settings', label: 'Khác', icon: 'grid-outline' },
 ];
@@ -88,10 +88,16 @@ export default function App() {
       void queryClient.invalidateQueries({ queryKey: [`/funds/${fundId}`] });
     });
     const onOnline = () => { void triggerSync(); };
+    const interval = setInterval(() => {
+      if (AppState.currentState === 'active' && getPendingMutations().some(item => item.status === 'pending')) {
+        void triggerSync();
+      }
+    }, 30_000);
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('online', onOnline);
     }
     return () => {
+      clearInterval(interval);
       sub.remove();
       unsubscribeSync();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -106,7 +112,10 @@ export default function App() {
     });
   }, []);
   return <SafeAreaProvider><QueryClientProvider client={queryClient}>
-    <SafeAreaView style={styles.safe}><StatusBar style="dark" />{localReady ? <Session /> : <Loading label="Đang mở dữ liệu đã lưu…" />}</SafeAreaView>
+    <SafeAreaView style={[styles.safe, !localReady && styles.safeLaunch]}>
+      <StatusBar style={localReady ? 'dark' : 'light'} />
+      {localReady ? <Session /> : <LaunchScreen label="Đang mở dữ liệu đã lưu…" />}
+    </SafeAreaView>
   </QueryClientProvider></SafeAreaProvider>;
 }
 
@@ -134,7 +143,7 @@ function Session() {
     client.removeQueries({ predicate: query => query.queryKey[0] !== 'profile' });
     client.setQueryData(['profile'], value);
   }
-  if (profile.isPending) return <Loading label="Đang kiểm tra phiên…" />;
+  if (profile.isPending) return <LaunchScreen label="Đang kiểm tra phiên…" />;
   if (profile.isError) return <View style={styles.center}><ErrorNote error={message(profile.error)} />
     <Action label="Thử lại" onPress={() => void profile.refetch()} /></View>;
   if (!profile.data) return <SessionScreen onLogin={setProfile} />;
@@ -156,75 +165,145 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   const [tab, setTab] = useState<Tab>('overview');
   const [panel, setPanel] = useState<ModalState | null>(null);
   const [error, setError] = useState('');
+  const [manualSyncing, setManualSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+  const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
   const fund = funds.data?.find(row => row.id === fundId) ?? null;
+  const activePending = fund ? pendingAll.filter(item => item.fundId === fund.id) : pendingAll;
+  const bgSyncing = activePending.some(item => item.status === 'syncing');
+  const queuedCount = activePending.filter(item => item.status === 'pending' || item.status === 'failed').length;
+  useEffect(() => {
+    if (!syncNotice) return;
+    const timer = setTimeout(() => setSyncNotice(''), 2200);
+    return () => clearTimeout(timer);
+  }, [syncNotice]);
+  async function manualSync() {
+    if (manualSyncing) return;
+    setManualSyncing(true);
+    setError('');
+    try {
+      if (activePending.some(item => item.status === 'failed')) {
+        await retryFailedMutations();
+      }
+      await triggerSync();
+      const tasks: Promise<unknown>[] = [client.invalidateQueries({ queryKey: ['funds'] })];
+      if (fund) tasks.push(client.invalidateQueries({ queryKey: [`/funds/${fund.id}`] }));
+      await Promise.all(tasks);
+      setSyncNotice('Đã đồng bộ dữ liệu mới nhất');
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setManualSyncing(false);
+    }
+  }
   function select(id: string, next: Tab = 'overview') {
     setFundId(id);
     setTab(next);
     setPanel(null);
   }
-  const featured = !fund || tab === 'overview' || tab === 'accounts' || tab === 'report';
-  const header = <View style={[styles.header, featured && styles.headerFeatured]}>
-    {fund && tab === 'history' && <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />}
-    {(!fund || tab === 'overview') && <View style={styles.greeting}><Text style={styles.greetingSmall}>Xin chào,</Text>
-      <Text numberOfLines={1} style={styles.greetingName}>{profile.displayName}</Text></View>}
-    {fund && (tab === 'accounts' || tab === 'report') && <Text numberOfLines={1} style={styles.featuredTitle}>{tab === 'report' ? 'Báo cáo' : 'Tài khoản của tôi'}</Text>}
-    {fund ? <Pressable style={[styles.fundPicker, featured && styles.fundPickerFeatured]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
-      onPress={() => setPanel({ type: 'funds' })}>
-      <View style={[styles.brandIcon, featured && styles.brandIconFeatured]}><Icon name="wallet-outline" size={16} color={featured ? colors.white : colors.green} /></View>
-      <View style={styles.headingText}><Text numberOfLines={1} style={[styles.fundName, featured && styles.textOnBlue]}>{fund.name}</Text></View>
-      <Icon name="chevron-down" size={13} color={featured ? colors.white : colors.green} />
-    </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Đăng xuất"
-      onPress={() => void onLogout().catch(cause => setError(message(cause)))}
-      style={({ pressed }) => [styles.logoutOnBlue, pressed && { opacity: 0.7 }]}>
-      <Icon name="log-out-outline" size={20} color={colors.white} />
-    </Pressable>}
-    {fund && tab === 'settings' && <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />}
+  const initial = profile.displayName.trim().charAt(0).toUpperCase() || 'U';
+  const header = <View style={styles.header}>
+    {!fund ? (
+      <View style={styles.userPill}>
+        <View style={styles.miniAvatar}><Text style={styles.miniAvatarText}>{initial}</Text></View>
+        <Text numberOfLines={1} style={styles.userPillText}>{profile.displayName}</Text>
+      </View>
+    ) : tab === 'history' ? (
+      <View style={styles.headerLeft}>
+        <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />
+        <Text numberOfLines={1} style={styles.headerTitle}>Lịch sử</Text>
+      </View>
+    ) : tab === 'overview' ? (
+      <MotionPressable style={styles.fundPill} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+        onPress={() => setPanel({ type: 'funds' })} scaleTo={0.96}>
+        <View style={styles.miniAvatar}><Text style={styles.miniAvatarText}>{initial}</Text></View>
+        <Text numberOfLines={1} style={styles.fundPillText}>{fund.name}</Text>
+        <Icon name="chevron-down" size={14} color={colors.ink} />
+      </MotionPressable>
+    ) : (
+      <Text numberOfLines={1} style={styles.headerTitle}>
+        {tab === 'accounts' ? 'Tài khoản' : tab === 'report' ? 'Báo cáo' : 'Khác'}
+      </Text>
+    )}
+    <View style={styles.headerRight}>
+      <SyncButton spinning={manualSyncing || bgSyncing} count={queuedCount} onPress={() => void manualSync()} />
+      {fund && tab === 'overview' && (
+        <IconButton label="Lịch sử" name="time-outline" onPress={() => setTab('history')} />
+      )}
+      {fund && tab !== 'overview' && (
+        <MotionPressable style={styles.fundPillCompact} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+          onPress={() => setPanel({ type: 'funds' })} scaleTo={0.96}>
+          <Text numberOfLines={1} style={styles.fundPillText}>{fund.name}</Text>
+          <Icon name="chevron-down" size={13} color={colors.ink} />
+        </MotionPressable>
+      )}
+      {(!fund || tab === 'settings') && (
+        <IconButton label="Đăng xuất" name="log-out-outline" onPress={() => void onLogout().catch(cause => setError(message(cause)))} />
+      )}
+    </View>
   </View>;
 
-  return <View style={styles.shell}>
-    {header}
-    <ErrorNote error={error || (funds.error ? message(funds.error) : '')} />
-    {funds.isPending ? <Loading label="Đang tải quỹ…" /> : fund ?
-      <FundWorkspace key={fund.id} fund={fund} profile={profile} tab={tab} changeTab={setTab} panel={panel} setPanel={setPanel}
-        update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
-        checkUpdate={() => void update.refetch()} /> :
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
-        refreshControl={<RefreshControl refreshing={funds.isRefetching} onRefresh={() => void funds.refetch()} tintColor={colors.green} />}>
-        <View style={styles.fundSelectIntro}>
-          <Text accessibilityRole="header" style={styles.pageTitle}>Chọn quỹ để vào</Text>
-          <Text style={styles.subtitle}>Chọn một quỹ bên dưới để xem số dư, báo cáo và ghi chép thu chi.</Text>
-        </View>
-        {funds.data && funds.data.length > 0 ? <View style={styles.fundCards}>
-          {funds.data.map(row => <Pressable key={row.id} accessibilityRole="button" accessibilityLabel={`Vào quỹ ${row.name}`}
-            onPress={() => select(row.id)}
-            style={({ pressed }) => [styles.fundCard, pressed && { opacity: 0.78 }]}>
-            <View style={styles.fundCardIcon}><Icon name="wallet-outline" size={24} color={colors.green} /></View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.fundCardName} numberOfLines={1}>{row.name}</Text>
-              <View style={styles.fundRoleBadge}><Text style={styles.fundRoleText}>{roleLabel[row.role]}</Text></View>
+  return <View style={styles.rootWrap}>
+    <LiquidBackdrop />
+    <View style={styles.shell}>
+      {header}
+      <ErrorNote error={error || (funds.error ? message(funds.error) : '')} />
+      {funds.isPending ? <Loading label="Đang tải quỹ…" /> : fund ?
+        <FundWorkspace key={fund.id} fund={fund} profile={profile} tab={tab} changeTab={setTab} panel={panel} setPanel={setPanel}
+          update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
+          checkUpdate={() => void update.refetch()} /> :
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
+          refreshControl={<RefreshControl refreshing={funds.isRefetching} onRefresh={() => void funds.refetch()} tintColor={colors.ink} />}>
+          <FadeSlide offset={10}>
+            <View style={styles.fundSelectIntro}>
+              <Text accessibilityRole="header" style={styles.pageTitle}>Chọn quỹ để vào</Text>
+              <Text style={styles.subtitle}>Chọn một quỹ bên dưới để xem số dư, báo cáo và ghi chép thu chi.</Text>
             </View>
-            <Icon name="chevron-forward" size={18} color={colors.muted} />
-          </Pressable>)}
-        </View> : <Card><Empty title="Chưa có quỹ" detail="Tạo quỹ riêng hoặc tham gia quỹ của người thân." /></Card>}
-        <View style={styles.fundSelectActions}>
-          <Action label="Tạo quỹ mới" icon="add" tone={funds.data?.length ? 'light' : 'primary'} onPress={() => setPanel({ type: 'createFund' })} />
-          <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
-        </View>
-      </ScrollView>}
-    {panel?.type === 'funds' && <Sheet title="Quỹ của bạn" close={() => setPanel(null)}>
-      {funds.data?.map(row => <Action key={row.id} label={`${row.name} · ${roleLabel[row.role]}`} icon="wallet-outline"
-        tone={row.id === fund?.id ? 'primary' : 'light'} onPress={() => select(row.id)} />)}
-      <Action label="Tạo quỹ" icon="add" tone="light" onPress={() => setPanel({ type: 'createFund' })} />
-      <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
-    </Sheet>}
-    {panel?.type === 'createFund' && <NewFundForm close={() => setPanel(null)} saved={row => {
-      client.setQueryData<Fund[]>(['funds'], existing => [...(existing ?? []), row]);
-      select(row.id, 'settings');
-      void client.invalidateQueries({ queryKey: ['funds'] });
-    }} />}
-    {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(null)} accepted={row => {
-      void client.invalidateQueries({ queryKey: ['funds'] }).then(() => select(row));
-    }} />}
+          </FadeSlide>
+          {funds.data && funds.data.length > 0 ? <View style={styles.fundCards}>
+            {funds.data.map((row, index) => {
+              const primary = index === 0;
+              return <FadeSlide key={row.id} delay={index * 55} offset={14}>
+                <MotionPressable accessibilityRole="button" accessibilityLabel={`Vào quỹ ${row.name}`}
+                  onPress={() => select(row.id)} scaleTo={0.97}
+                  style={[styles.fundCard, primary && styles.fundCardPrimary]}>
+                  <View style={[styles.fundCardIcon, primary && styles.fundCardIconPrimary]}>
+                    <Icon name="wallet-outline" size={24} color={primary ? colors.white : colors.ink} />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={[styles.fundCardName, primary && { color: colors.white }]} numberOfLines={1}>{row.name}</Text>
+                    <View style={[styles.fundRoleBadge, primary && styles.fundRoleBadgePrimary]}>
+                      <Text style={[styles.fundRoleText, primary && { color: colors.white }]}>{roleLabel[row.role]}</Text>
+                    </View>
+                  </View>
+                  <Icon name="chevron-forward" size={18} color={primary ? 'rgba(255,255,255,0.7)' : colors.muted} />
+                </MotionPressable>
+              </FadeSlide>;
+            })}
+          </View> : <FadeSlide delay={55}><Card><Empty title="Chưa có quỹ" detail="Tạo quỹ riêng hoặc tham gia quỹ của người thân." /></Card></FadeSlide>}
+          <FadeSlide delay={Math.min((funds.data?.length ?? 1) * 55 + 50, 220)}>
+            <View style={styles.fundSelectActions}>
+              <Action label="Tạo quỹ mới" icon="add" tone={funds.data?.length ? 'light' : 'primary'} onPress={() => setPanel({ type: 'createFund' })} />
+              <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
+            </View>
+          </FadeSlide>
+        </ScrollView>}
+      {panel?.type === 'funds' && <Sheet title="Quỹ của bạn" close={() => setPanel(null)}>
+        {funds.data?.map(row => <Action key={row.id} label={`${row.name} · ${roleLabel[row.role]}`} icon="wallet-outline"
+          tone={row.id === fund?.id ? 'primary' : 'light'} onPress={() => select(row.id)} />)}
+        <Action label="Tạo quỹ" icon="add" tone="light" onPress={() => setPanel({ type: 'createFund' })} />
+        <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
+      </Sheet>}
+      {panel?.type === 'createFund' && <NewFundForm close={() => setPanel(null)} saved={row => {
+        client.setQueryData<Fund[]>(['funds'], existing => [...(existing ?? []), row]);
+        select(row.id, 'settings');
+        void client.invalidateQueries({ queryKey: ['funds'] });
+      }} />}
+      {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(null)} accepted={row => {
+        void client.invalidateQueries({ queryKey: ['funds'] }).then(() => select(row));
+      }} />}
+      <Toast message={syncNotice} />
+    </View>
   </View>;
 }
 
@@ -338,8 +417,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
 
   return <>
     <ScrollView key={tab} style={{ flex: 1 }} contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.green} />}>
-      {tab !== 'overview' && tab !== 'accounts' && tab !== 'report' && <Text accessibilityRole="header" style={styles.pageTitle}>{tab === 'history' ? 'Lịch sử ghi chép' : 'Khác'}</Text>}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />}>
       {tab === 'history' && <MonthControl month={month} change={setMonth} />}
       <ErrorNote error={error ? message(error) : ''} />
       {(failedCount > 0 || syncingCount > 0 || waitingCount > 0) && (
@@ -367,7 +445,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         </View>
       )}
       {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
-      {pending ? <Loading label="Đang tải dữ liệu…" /> : <>
+      {pending ? <Loading label="Đang tải dữ liệu…" /> : <FadeSlide key={tab} offset={8} style={styles.tabStage}>
         {tab === 'overview' && <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
           accounts={accountRows} categories={categoryRows} goHistory={() => changeTab('history')}
           selectTransaction={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
@@ -417,9 +495,9 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
           <Text style={styles.subtitle}>Quỹ đang xem: {fund.name}</Text></Card>
           {Platform.OS === 'android' && <UpdateCard result={update} pending={updatePending} error={updateError} check={checkUpdate} />}
           <Card><SectionTitle>Thường dùng</SectionTitle><View style={styles.quickLinks}>
-            <Pressable accessibilityRole="button" onPress={() => changeTab('history')} style={styles.quickLink}><Icon name="time-outline" size={25} /><Text style={styles.quickLabel}>Lịch sử</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={() => changeTab('accounts')} style={styles.quickLink}><Icon name="wallet-outline" size={25} /><Text style={styles.quickLabel}>Tài khoản</Text></Pressable>
-            <Pressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink}><Icon name="pie-chart-outline" size={25} /><Text style={styles.quickLabel}>Báo cáo</Text></Pressable>
+            <MotionPressable accessibilityRole="button" onPress={() => changeTab('history')} style={styles.quickLink} scaleTo={0.95}><Icon name="time-outline" size={25} /><Text style={styles.quickLabel}>Lịch sử</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => changeTab('accounts')} style={styles.quickLink} scaleTo={0.95}><Icon name="wallet-outline" size={25} /><Text style={styles.quickLabel}>Tài khoản</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={25} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
           </View></Card>
           <FundSettings fund={fund} accounts={accountRows} categories={categoryRows}
           members={members.data ?? []} invitations={invitations.data ?? []}
@@ -427,19 +505,10 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
           editCategory={row => setPanel({ type: 'resource', item: { type: 'category', row } })}
           invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
           revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} /></>}
-      </>}
+      </FadeSlide>}
     </ScrollView>
-    <View style={styles.nav}>
-      {tabs.map(item => <Pressable key={item.id} accessibilityRole={item.id === 'entry' ? 'button' : 'tab'} accessibilityLabel={item.label}
-        accessibilityState={{ selected: item.id === tab, disabled: item.id === 'entry' && (!canRecord || !activeAccount) }}
-        disabled={item.id === 'entry' && (!canRecord || !activeAccount)}
-        onPress={() => item.id === 'entry' ? setPanel({ type: 'entry' }) : changeTab(item.id)}
-        style={[styles.navItem, item.id === 'entry' && styles.navRecord, item.id === tab && styles.navActive]}>
-        <View style={item.id === 'entry' ? styles.navRecordIcon : undefined}><Icon name={item.icon} size={item.id === 'entry' ? 25 : 21} color={item.id === 'entry' ? colors.green : colors.white} /></View>
-        {item.id === 'settings' && update?.status === 'update' && <View style={styles.updateDot} />}
-        <Text style={styles.navLabel}>{item.label}</Text>
-      </Pressable>)}
-    </View>
+    <FloatingDock tab={tab} changeTab={changeTab} canRecord={canRecord && activeAccount}
+      hasUpdate={update?.status === 'update'} openEntry={() => setPanel({ type: 'entry' })} />
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
       previous={panel.transaction} template={panel.template} close={close}
       saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
@@ -460,6 +529,81 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
       action={() => api(`${root}/invitations/${panel.row.id}`, 'DELETE')} close={close} saved={() => saved('Đã thu hồi lời mời')} />}
     <Toast message={toast} />
   </>;
+}
+
+function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: number; onPress: () => void }) {
+  const reduced = useReduceMotion();
+  const [spin] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!spinning || reduced) {
+      spin.stopAnimation();
+      spin.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(Animated.timing(spin, {
+      toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true,
+    }));
+    loop.start();
+    return () => { loop.stop(); spin.setValue(0); };
+  }, [reduced, spin, spinning]);
+
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return <MotionPressable accessibilityRole="button" accessibilityLabel="Đồng bộ dữ liệu"
+    onPress={onPress} scaleTo={0.92} style={styles.syncIconBtn}>
+    <Animated.View style={{ transform: [{ rotate }] }}>
+      <Icon name="refresh-outline" size={20} color={colors.ink} />
+    </Animated.View>
+    {count > 0 && <View style={styles.syncCountBadge}>
+      <Text style={styles.syncCountText}>{count > 9 ? '9+' : count}</Text>
+    </View>}
+  </MotionPressable>;
+}
+
+function FloatingDock({ tab, changeTab, canRecord, hasUpdate, openEntry }: {
+  tab: Tab; changeTab: (next: Tab) => void; canRecord: boolean; hasUpdate?: boolean; openEntry: () => void;
+}) {
+  const reduced = useReduceMotion();
+  const [innerWidth, setInnerWidth] = useState(0);
+  const activeIndex = dockTabs.findIndex(item => item.id === tab);
+  const [pillX] = useState(() => new Animated.Value(0));
+  const slotWidth = innerWidth > 0 ? innerWidth / dockTabs.length : 0;
+
+  useEffect(() => {
+    if (slotWidth <= 0 || activeIndex < 0) return;
+    const target = activeIndex * slotWidth;
+    if (reduced) {
+      pillX.setValue(target);
+      return;
+    }
+    Animated.spring(pillX, { toValue: target, ...motion.liquidSpring }).start();
+  }, [activeIndex, pillX, reduced, slotWidth]);
+
+  return <View style={styles.dockWrap}>
+    <View style={styles.dockBar}>
+      <View style={styles.dockInner} onLayout={event => setInnerWidth(event.nativeEvent.layout.width)}>
+        {slotWidth > 0 && activeIndex >= 0 && (
+          <Animated.View pointerEvents="none"
+            style={[styles.dockPill, { width: slotWidth, transform: [{ translateX: pillX }] }]} />
+        )}
+        {dockTabs.map(item => {
+          const selected = item.id === tab;
+          return <MotionPressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label}
+            accessibilityState={{ selected }} onPress={() => changeTab(item.id)}
+            scaleTo={0.94} style={styles.dockItem}>
+            <Icon name={item.icon} size={20} color={selected ? colors.white : colors.muted} />
+            {item.id === 'settings' && hasUpdate && <View style={styles.updateDot} />}
+            <Text style={[styles.dockLabel, selected && styles.dockLabelActive]}>{item.label}</Text>
+          </MotionPressable>;
+        })}
+      </View>
+    </View>
+    <MotionPressable accessibilityRole="button" accessibilityLabel="Ghi chép"
+      accessibilityState={{ disabled: !canRecord }} disabled={!canRecord}
+      onPress={openEntry} scaleTo={0.9} style={[styles.dockFab, !canRecord && { opacity: 0.35 }]}>
+      <Icon name="add" size={26} color={colors.white} />
+    </MotionPressable>
+  </View>;
 }
 
 function Loading({ label }: { label: string }) {
@@ -596,70 +740,78 @@ function ConfirmAction({ title, detail, action, close, saved }: {
 }
 
 const styles = StyleSheet.create({
+  rootWrap: { flex: 1, backgroundColor: colors.paper },
   safe: { flex: 1, backgroundColor: colors.paper },
-  shell: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  header: { paddingVertical: 8, paddingHorizontal: 16, backgroundColor: colors.paper,
+  safeLaunch: { backgroundColor: colors.ink },
+  tabStage: { gap: 14 },
+  shell: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', zIndex: 1 },
+  header: { paddingTop: 10, paddingBottom: 8, paddingHorizontal: 16,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  headerFeatured: { backgroundColor: colors.deep, paddingTop: 8, paddingBottom: 8 },
-  greeting: { flex: 1, minWidth: 0 },
-  greetingSmall: { color: '#dce8ff', fontSize: 11 },
-  greetingName: { color: colors.white, fontSize: 17, fontWeight: '700' },
-  featuredTitle: { flex: 1, minWidth: 0, color: colors.white, fontSize: 18, fontWeight: '700' },
-  fundPicker: { flexShrink: 1, maxWidth: '54%', flexDirection: 'row', gap: 5, alignItems: 'center',
-    minHeight: 48, paddingHorizontal: 8, backgroundColor: colors.light, borderRadius: 12 },
-  fundPickerFeatured: { backgroundColor: '#ffffff20' },
-  brandIcon: { width: 27, height: 27, borderRadius: 9, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  brandIconFeatured: { backgroundColor: '#ffffff29' },
-  headingText: { flexShrink: 1 },
-  fundName: { fontSize: 12, fontWeight: '500', color: colors.ink },
-  textOnBlue: { color: colors.white },
-  subOnBlue: { color: '#dce8ff' },
+  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
+  headerTitle: { flexShrink: 1, color: colors.ink, fontSize: 22, fontWeight: '700', letterSpacing: -0.6 },
+  userPill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingLeft: 6, paddingRight: 14,
+    borderRadius: 999, maxWidth: '75%', ...glassPillSurface },
+  userPillText: { fontSize: 14, fontWeight: '700', color: colors.ink, flexShrink: 1 },
+  fundPill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingLeft: 6, paddingRight: 14,
+    borderRadius: 999, maxWidth: '72%', ...glassPillSurface },
+  fundPillCompact: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14,
+    borderRadius: 999, maxWidth: 180, ...glassPillSurface },
+  fundPillText: { fontSize: 13, fontWeight: '700', color: colors.ink, flexShrink: 1 },
+  miniAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  miniAvatarText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 13 },
-  content: { padding: 16, paddingTop: 16, paddingBottom: 32, gap: 16 },
-  pageTitle: { fontSize: 24, fontWeight: '700', letterSpacing: -0.7, color: colors.ink },
+  content: { padding: 16, paddingTop: 8, paddingBottom: 108, gap: 14 },
+  pageTitle: { fontSize: 26, fontWeight: '700', letterSpacing: -0.8, color: colors.ink },
   center: { flex: 1, width: '100%', maxWidth: 490, alignSelf: 'center', justifyContent: 'center', gap: 12, padding: 18 },
   loader: { padding: 18, gap: 8, alignItems: 'center' },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  avatar: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.green },
+  avatar: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink },
   avatarText: { color: colors.white, fontSize: 24, fontWeight: '700' },
   profileName: { color: colors.ink, fontSize: 20, fontWeight: '700' },
   quickLinks: { flexDirection: 'row', gap: 8 },
-  quickLink: { flex: 1, minHeight: 80, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 15, backgroundColor: colors.light },
-  quickLabel: { color: colors.ink, fontSize: 12, fontWeight: '500' },
+  quickLink: { flex: 1, minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 18, backgroundColor: colors.light },
+  quickLabel: { color: colors.ink, fontSize: 12, fontWeight: '600' },
   updateTitle: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  updateIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  updateIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   updateDetail: { color: colors.ink, fontSize: 14, lineHeight: 20 },
   updateProgressTrack: { height: 7, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.light },
-  updateProgressFill: { height: 7, backgroundColor: colors.green },
-  newBadge: { backgroundColor: '#e5f7f0', borderRadius: 12, paddingHorizontal: 9, paddingVertical: 4 },
-  newBadgeText: { color: '#147a51', fontSize: 11, fontWeight: '500' },
-  nav: { flexDirection: 'row', backgroundColor: colors.green, marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 4,
-    paddingTop: 8, paddingBottom: 8, borderRadius: 28, gap: 4, ...cardShadow },
+  updateProgressFill: { height: 7, backgroundColor: colors.ink },
+  newBadge: { backgroundColor: colors.ink, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  newBadgeText: { color: colors.white, fontSize: 11, fontWeight: '600' },
+  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10, zIndex: 15 },
+  dockBar: { flex: 1, borderRadius: 30, padding: 5, ...glassPillSurface },
+  dockInner: { flexDirection: 'row', alignItems: 'center', position: 'relative' },
+  dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.ink },
+  dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
+  dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
+  dockLabelActive: { color: colors.white, fontWeight: '700' },
+  dockFab: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
-    gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.light, borderWidth: 1, borderColor: colors.green },
-  activeFilterText: { fontSize: 13, fontWeight: '500', color: colors.deep },
+    gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, ...glassPillSurface },
+  activeFilterText: { fontSize: 13, fontWeight: '600', color: colors.ink },
   clearFilter: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  syncBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10,
-    borderRadius: 12, backgroundColor: colors.light, borderWidth: 1, borderColor: colors.border },
-  syncBannerError: { backgroundColor: '#fff1f2', borderColor: '#f6c2c7' },
-  syncBannerText: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.deep },
-  syncBannerAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.white },
-  syncBannerActionText: { fontSize: 12, fontWeight: '600', color: colors.green },
-  logoutOnBlue: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ffffff20' },
-  fundSelectBody: { padding: 16, paddingTop: 24, paddingBottom: 32, gap: 16 },
+  syncBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10,
+    borderRadius: 16, ...glassSurface },
+  syncBannerError: { backgroundColor: 'rgba(9, 9, 11, 0.08)', borderColor: 'rgba(9, 9, 11, 0.2)' },
+  syncBannerText: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.ink },
+  syncBannerAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.ink },
+  syncBannerActionText: { fontSize: 12, fontWeight: '600', color: colors.white },
+  fundSelectBody: { padding: 16, paddingTop: 18, paddingBottom: 36, gap: 16 },
   fundSelectIntro: { gap: 4 },
   fundCards: { gap: 12 },
-  fundCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, minHeight: 76, borderRadius: 16,
-    backgroundColor: colors.white, ...cardShadow },
-  fundCardIcon: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
-  fundCardName: { fontSize: 17, fontWeight: '700', color: colors.ink },
-  fundRoleBadge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: colors.light },
-  fundRoleText: { fontSize: 12, fontWeight: '500', color: colors.deep },
+  fundCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 18, minHeight: 82, borderRadius: 24, ...glassSurface },
+  fundCardPrimary: { ...glassDarkSurface },
+  fundCardIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  fundCardIconPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.14)' },
+  fundCardName: { fontSize: 18, fontWeight: '700', color: colors.ink, letterSpacing: -0.3 },
+  fundRoleBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.light },
+  fundRoleBadgePrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
+  fundRoleText: { fontSize: 11, fontWeight: '600', color: colors.muted },
   fundSelectActions: { gap: 10, paddingTop: 4 },
-  navItem: { flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 4 },
-  navRecord: { gap: 0 },
-  navRecordIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  updateDot: { position: 'absolute', top: 6, right: 18, width: 7, height: 7, borderRadius: 4, backgroundColor: '#ffca53' },
-  navActive: { backgroundColor: '#ffffff20' },
-  navLabel: { fontSize: 11, fontWeight: '500', color: colors.white },
+  updateDot: { position: 'absolute', top: 6, right: 16, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.ink },
+  syncIconBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassPillSurface },
+  syncCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
+    backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.white },
+  syncCountText: { color: colors.white, fontSize: 10, fontWeight: '700' },
 });

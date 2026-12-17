@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { TextInputProps } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -9,17 +9,47 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { shortDate, today } from './domain';
 import { minTouch, radius, space, typeSize } from './design';
+import { FadeSlide, MotionPressable } from './motion';
 
 export const colors = {
-  ink: '#19243c', muted: '#596579', paper: '#edf3ff', white: '#ffffff', green: '#245ddc',
-  deep: '#143db7', light: '#e8f0ff', border: '#dce5f3', amber: '#b74724', danger: '#c23543',
-  income: '#16855a',
+  ink: '#09090b', muted: '#52525b', paper: '#eceef2', white: '#ffffff', green: '#09090b',
+  deep: '#09090b', light: 'rgba(9, 9, 11, 0.06)', border: 'rgba(9, 9, 11, 0.12)',
+  hairline: 'rgba(9, 9, 11, 0.08)', amber: '#3f3f46', danger: '#18181b', income: '#09090b',
 };
 export const cardShadow = Platform.select({
-  ios: { shadowColor: '#143db7', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } },
-  android: { elevation: 2 },
-  default: { boxShadow: '0 2px 10px rgba(20, 61, 183, 0.06)' },
+  ios: { shadowColor: '#09090b', shadowOpacity: 0.07, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  android: { elevation: 3 },
+  default: { boxShadow: '0 10px 30px rgba(9, 9, 11, 0.06), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
 }) ?? {};
+export const glassSurface = {
+  backgroundColor: 'rgba(255, 255, 255, 0.74)',
+  borderWidth: 1,
+  borderColor: 'rgba(255, 255, 255, 0.9)',
+  ...cardShadow,
+  ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(24px) saturate(140%)' } as object) : {}),
+};
+export const glassDarkSurface = {
+  backgroundColor: 'rgba(12, 12, 15, 0.92)',
+  borderWidth: 1,
+  borderColor: 'rgba(255, 255, 255, 0.22)',
+  ...(Platform.select({
+    ios: { shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } },
+    android: { elevation: 6 },
+    default: { boxShadow: '0 18px 38px rgba(9, 9, 11, 0.22), inset 0 1.5px 1px rgba(255, 255, 255, 0.28)' },
+  }) ?? {}),
+  ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(26px)' } as object) : {}),
+};
+export const glassPillSurface = {
+  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  borderWidth: 1,
+  borderColor: 'rgba(255, 255, 255, 0.92)',
+  ...(Platform.select({
+    ios: { shadowColor: '#09090b', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 } },
+    android: { elevation: 4 },
+    default: { boxShadow: '0 8px 24px rgba(9, 9, 11, 0.09), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
+  }) ?? {}),
+  ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(28px) saturate(160%)' } as object) : {}),
+};
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 export function Icon({ name, size = 20, color = colors.green }: { name: IconName; size?: number; color?: string }) {
   return <Ionicons name={name} size={size} color={color} />;
@@ -30,21 +60,21 @@ export function Action({ label, icon, onPress, tone = 'primary', disabled, loadi
   disabled?: boolean; loading?: boolean;
 }) {
   const foreground = tone === 'primary' ? colors.white : tone === 'danger' ? colors.danger : colors.green;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || loading} onPress={onPress}
-    style={({ pressed }) => [styles.action, tone === 'primary' && styles.primary, tone === 'danger' && styles.danger,
-      pressed && { opacity: 0.9 }, disabled && { opacity: 0.4 }]}>
+  return <MotionPressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || loading} onPress={onPress}
+    style={[styles.action, tone === 'primary' && styles.primary, tone === 'danger' && styles.danger,
+      disabled && { opacity: 0.4 }]}>
     {loading ? <ActivityIndicator color={foreground} /> : <>{icon && <Icon name={icon} color={foreground} size={20} />}
     <Text style={[styles.actionLabel, { color: foreground }]}>{label}</Text></>}
-  </Pressable>;
+  </MotionPressable>;
 }
 
 export function IconButton({ label, name, onPress, disabled }: {
   label: string; name: IconName; onPress: () => void; disabled?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
-    style={({ pressed }) => [styles.iconButton, (pressed || disabled) && { opacity: 0.5 }]}>
+  return <MotionPressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
+    scaleTo={0.92} style={[styles.iconButton, disabled && { opacity: 0.4 }]}>
     <Icon name={name} />
-  </Pressable>;
+  </MotionPressable>;
 }
 
 export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {
@@ -65,10 +95,10 @@ export function Options({ label, value, options, onChange }: {
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><View style={styles.chips}>
     {options.map(item => {
       const selected = item.value === value;
-      return <Pressable key={item.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => onChange(item.value)}
-        style={[styles.chip, selected && styles.chipSelected]}>
+      return <MotionPressable key={item.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => onChange(item.value)}
+        scaleTo={0.95} style={[styles.chip, selected && styles.chipSelected]}>
         <Text style={[styles.chipText, selected && styles.chipSelectedText]}>{item.label}</Text>
-      </Pressable>;
+      </MotionPressable>;
     })}
   </View></View>;
 }
@@ -116,8 +146,10 @@ export function Empty({ title, detail, icon = 'wallet-outline' }: { title: strin
 export function Toast({ message }: { message: string }) {
   if (!message) return null;
   return <View pointerEvents="none" style={styles.toastWrap}>
-    <View style={styles.toast}><Icon name="checkmark-circle" size={18} color="#7ef0bd" />
-      <Text style={styles.toastText}>{message}</Text></View>
+    <FadeSlide key={message} offset={14}>
+      <View style={styles.toast}><Icon name="checkmark-circle" size={18} color={colors.white} />
+        <Text style={styles.toastText}>{message}</Text></View>
+    </FadeSlide>
   </View>;
 }
 
@@ -135,32 +167,32 @@ export function Sheet({ title, children, close, busy }: { title: string; childre
 }
 
 export const styles = StyleSheet.create({
-  action: { minHeight: minTouch, borderRadius: radius.control, borderWidth: 1, borderColor: colors.green,
+  action: { minHeight: minTouch, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.14)',
     paddingHorizontal: space.md, paddingVertical: space.xs, flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: colors.white },
-  primary: { backgroundColor: colors.green },
-  danger: { backgroundColor: '#faeeee' },
-  actionLabel: { fontSize: typeSize.body, fontWeight: '500', flexShrink: 1, textAlign: 'center' },
-  iconButton: { width: minTouch, height: minTouch, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light, borderRadius: radius.pill },
+    alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: 'rgba(255, 255, 255, 0.78)' },
+  primary: { backgroundColor: colors.ink, borderColor: colors.ink },
+  danger: { backgroundColor: 'rgba(9, 9, 11, 0.08)', borderColor: colors.ink },
+  actionLabel: { fontSize: typeSize.body, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
+  iconButton: { width: minTouch, height: minTouch, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill, ...glassPillSurface },
   field: { gap: space.xs },
-  label: { fontWeight: '500', color: colors.ink, fontSize: typeSize.body },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.control, minHeight: minTouch, paddingHorizontal: space.md,
-    paddingVertical: space.xs, fontSize: typeSize.bodyLarge, lineHeight: 22, color: colors.ink, backgroundColor: colors.white },
-  inputFocused: { borderWidth: 2, borderColor: colors.green },
-  inputError: { borderWidth: 2, borderColor: colors.danger },
+  label: { fontWeight: '600', color: colors.ink, fontSize: typeSize.body },
+  input: { borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.12)', borderRadius: 14, minHeight: minTouch, paddingHorizontal: space.md,
+    paddingVertical: space.xs, fontSize: typeSize.bodyLarge, lineHeight: 22, color: colors.ink, backgroundColor: 'rgba(255, 255, 255, 0.85)' },
+  inputFocused: { borderWidth: 2, borderColor: colors.ink },
+  inputError: { borderWidth: 2, borderColor: colors.ink },
   inputDisabled: { opacity: 0.4 },
-  fieldError: { color: colors.danger, fontSize: typeSize.caption, lineHeight: 17 },
+  fieldError: { color: colors.ink, fontSize: typeSize.caption, lineHeight: 17, fontWeight: '500' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: { minHeight: minTouch, paddingHorizontal: space.sm, paddingVertical: space.xs, justifyContent: 'center', borderRadius: radius.chip, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  chipSelected: { borderColor: colors.green, backgroundColor: colors.light },
+  chip: { minHeight: minTouch, paddingHorizontal: space.sm, paddingVertical: space.xs, justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.10)', backgroundColor: 'rgba(255, 255, 255, 0.72)' },
+  chipSelected: { borderColor: colors.ink, backgroundColor: colors.ink },
   chipText: { fontSize: 13, color: colors.muted, fontWeight: '500' },
-  chipSelectedText: { color: colors.deep, fontWeight: '500' },
-  error: { flexDirection: 'row', gap: 7, alignItems: 'center', padding: 12, borderRadius: 13, backgroundColor: '#faeeee' },
-  errorText: { flex: 1, color: colors.danger, fontSize: 13 },
-  card: { padding: space.md, backgroundColor: colors.white, borderRadius: radius.card, gap: space.md, ...cardShadow },
-  toastWrap: { position: 'absolute', left: space.md, right: space.md, bottom: 96, alignItems: 'center', zIndex: 20 },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: space.xs, backgroundColor: colors.ink,
-    paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, ...cardShadow },
+  chipSelectedText: { color: colors.white, fontWeight: '600' },
+  error: { flexDirection: 'row', gap: 7, alignItems: 'center', padding: 12, borderRadius: 16, backgroundColor: 'rgba(9, 9, 11, 0.08)', borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.16)' },
+  errorText: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '500' },
+  card: { padding: space.md, borderRadius: 24, gap: space.md, ...glassSurface },
+  toastWrap: { position: 'absolute', left: space.md, right: space.md, bottom: 102, alignItems: 'center', zIndex: 20 },
+  toast: { flexDirection: 'row', alignItems: 'center', gap: space.xs, ...glassDarkSurface,
+    paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill },
   toastText: { color: colors.white, fontSize: typeSize.body, fontWeight: '500' },
   sectionTitle: { fontSize: typeSize.title, lineHeight: 25, fontWeight: '700', color: colors.ink, letterSpacing: -0.5, flexShrink: 1 },
   empty: { alignItems: 'center', paddingVertical: 18, paddingHorizontal: 12, gap: 8 },
