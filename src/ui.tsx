@@ -18,34 +18,34 @@ export const colors = {
 };
 export const cardShadow = Platform.select({
   ios: { shadowColor: '#09090b', shadowOpacity: 0.06, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
-  android: { elevation: 2 },
+  android: { elevation: 2, shadowColor: 'rgba(9, 9, 11, 0.28)' },
   default: { boxShadow: '0 8px 26px rgba(9, 9, 11, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95)' },
 }) ?? {};
 export const glassSurface = {
-  backgroundColor: 'rgba(255, 255, 255, 0.86)',
+  backgroundColor: Platform.OS === 'android' ? '#ffffff' : 'rgba(255, 255, 255, 0.86)',
   borderWidth: 1,
   borderColor: 'rgba(9, 9, 11, 0.08)',
   ...cardShadow,
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(24px) saturate(140%)' } as object) : {}),
 };
 export const glassDarkSurface = {
-  backgroundColor: 'rgba(12, 12, 15, 0.92)',
+  backgroundColor: Platform.OS === 'android' ? '#0c0c0f' : 'rgba(12, 12, 15, 0.92)',
   borderWidth: 1,
   borderColor: 'rgba(255, 255, 255, 0.22)',
   ...(Platform.select({
     ios: { shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } },
-    android: { elevation: 6 },
+    android: { elevation: 6, shadowColor: 'rgba(9, 9, 11, 0.45)' },
     default: { boxShadow: '0 18px 38px rgba(9, 9, 11, 0.22), inset 0 1.5px 1px rgba(255, 255, 255, 0.28)' },
   }) ?? {}),
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(26px)' } as object) : {}),
 };
 export const glassPillSurface = {
-  backgroundColor: 'rgba(255, 255, 255, 0.88)',
+  backgroundColor: Platform.OS === 'android' ? '#ffffff' : 'rgba(255, 255, 255, 0.88)',
   borderWidth: 1,
   borderColor: 'rgba(9, 9, 11, 0.09)',
   ...(Platform.select({
     ios: { shadowColor: '#09090b', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 5 } },
-    android: { elevation: 4 },
+    android: { elevation: 4, shadowColor: 'rgba(9, 9, 11, 0.30)' },
     default: { boxShadow: '0 8px 24px rgba(9, 9, 11, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95)' },
   }) ?? {}),
   ...(Platform.OS === 'web' ? ({ backdropFilter: 'blur(28px) saturate(160%)' } as object) : {}),

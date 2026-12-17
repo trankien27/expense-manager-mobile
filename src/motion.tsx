@@ -256,7 +256,7 @@ const launchStyles = StyleSheet.create({
   },
   center: { alignItems: 'center', gap: 14, zIndex: 1 },
   logoFrame: {
-    width: 88, height: 88, borderRadius: 26, backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    width: 88, height: 88, borderRadius: 26, backgroundColor: Platform.OS === 'android' ? '#ffffff' : 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.09)',
     alignItems: 'center', justifyContent: 'center', padding: 8,
     ...(Platform.select({
