@@ -8,6 +8,7 @@ import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction 
 import { radius, space } from './design';
 import { FadeSlide, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './motion';
 import { Action, colors, DateField, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, Options, Sheet } from './ui';
+import type { EntryPrefill } from './vietqr-scanner';
 
 const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').trim();
@@ -16,17 +17,20 @@ const kinds = Object.entries(kindLabel).map(([value, label]) => ({ value, label 
 const categoriesByKind = kinds.filter(option => option.value !== 'transfer');
 const accountKinds = Object.entries(accountLabel).map(([value, label]) => ({ value, label }));
 
-export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, close, saved, categoryCreated }: {
+export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, prefill, close, saved, categoryCreated }: {
   fund: Fund; accounts: Account[]; categories: Category[]; recent?: Transaction[]; previous?: Transaction; template?: Recurring;
-  close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
+  prefill?: EntryPrefill; close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
 }) {
   const active = accounts.filter(row => !row.archivedAt);
+  const preferredAccount = prefill?.preferredAccountKind
+    ? active.find(row => row.kind === prefill.preferredAccountKind)
+    : undefined;
   const owner = fund.role === 'owner';
   const prefilled = categories.find(row => !row.archivedAt && row.id === template?.categoryId)?.id;
   const [kind, setKind] = useState<Kind>(previous?.kind ?? 'expense');
-  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? '');
-  const [note, setNote] = useState(previous?.note ?? template?.note ?? '');
-  const [account, setAccount] = useState(previous?.accountId ?? active[0]?.id ?? '');
+  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? prefill?.amount ?? '');
+  const [note, setNote] = useState(previous?.note ?? template?.note ?? prefill?.note ?? '');
+  const [account, setAccount] = useState(previous?.accountId ?? preferredAccount?.id ?? active[0]?.id ?? '');
   const [target, setTarget] = useState(previous?.targetAccountId ?? '');
   const [category, setCategory] = useState(previous?.categoryId ?? prefilled ?? '');
   const [date, setDate] = useState(previous?.occurredOn ?? today());

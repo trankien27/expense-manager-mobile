@@ -23,6 +23,8 @@ import type { IconName } from './src/ui';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
+import { VietQrScanner } from './src/vietqr-scanner';
+import type { EntryPrefill } from './src/vietqr-scanner';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
 const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: string; icon: IconName }> = [
@@ -36,7 +38,9 @@ type Tab = 'overview' | 'accounts' | 'history' | 'report' | 'settings';
 type ModalState =
   | { type: 'funds' } | { type: 'createFund' } | { type: 'renameFund'; fund: Fund } | { type: 'accept' } | { type: 'invite' }
   | { type: 'confirmLogout' }
-  | { type: 'entry'; transaction?: Transaction; template?: Recurring }
+  | { type: 'entryMenu' }
+  | { type: 'vietqr' }
+  | { type: 'entry'; transaction?: Transaction; template?: Recurring; prefill?: EntryPrefill }
   | { type: 'categories' }
   | { type: 'resource'; item: Resource; returnTo?: 'categories' }
   | { type: 'transaction'; row: Transaction }
@@ -596,8 +600,10 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         </View>}
       </ScrollView>
     </TabPane>
+    {canRecord && panel?.type === 'vietqr' && <VietQrScanner close={close} onNotify={notify}
+      onContinueToEntry={prefill => setPanel({ type: 'entry', prefill })} />}
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
-      previous={panel.transaction} template={panel.template} close={close}
+      previous={panel.transaction} template={panel.template} prefill={panel.prefill} close={close}
       saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
       categoryCreated={row => {
         client.setQueryData<Category[]>([root, 'categories'], existing =>
@@ -605,15 +611,38 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         void client.invalidateQueries({ queryKey: [root, 'categories'] });
         notify(`Đã thêm danh mục "${row.name}"`);
       }} />}
-    <FloatingDock tab={tab} entryActive={canRecord && panel?.type === 'entry'}
+    {canRecord && panel?.type === 'entryMenu' && <View style={styles.entryMenuBackdrop}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu ghi chép" style={StyleSheet.absoluteFill} onPress={close} />
+      <FadeSlide offset={16} duration={160} style={styles.entryMenuCard}>
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Chuyển khoản bằng quét mã"
+          onPress={() => setPanel({ type: 'vietqr' })} scaleTo={0.96} style={[styles.entryMenuOption, styles.entryMenuOptionPrimary]}>
+          <View style={styles.entryMenuIconDark}><Icon name="qr-code-outline" size={22} color={colors.white} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.entryMenuTitlePrimary}>Chuyển khoản</Text>
+            <Text style={styles.entryMenuSubPrimary}>Quét mã · Mở app ngân hàng</Text>
+          </View>
+          <Icon name="chevron-forward" size={16} color="rgba(255,255,255,0.75)" />
+        </MotionPressable>
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Ghi chi tiêu tiền mặt"
+          onPress={() => setPanel({ type: 'entry', prefill: { preferredAccountKind: 'cash' } })} scaleTo={0.96} style={styles.entryMenuOption}>
+          <View style={styles.entryMenuIconLight}><Icon name="cash-outline" size={22} color={colors.ink} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.entryMenuTitle}>Tiền mặt</Text>
+            <Text style={styles.entryMenuSub}>Ghi thu chi trực tiếp</Text>
+          </View>
+          <Icon name="chevron-forward" size={16} color={colors.muted} />
+        </MotionPressable>
+      </FadeSlide>
+    </View>}
+    <FloatingDock tab={tab} entryActive={canRecord && (panel?.type === 'entry' || panel?.type === 'vietqr' || panel?.type === 'entryMenu')}
       changeTab={next => {
-        if (panel?.type === 'entry') setPanel(null);
+        if (panel?.type === 'entry' || panel?.type === 'vietqr' || panel?.type === 'entryMenu') setPanel(null);
         changeTab(next);
       }}
       canRecord={canRecord && activeAccount}
       hasUpdate={update?.status === 'update'}
       openEntry={() => {
-        if (panel?.type !== 'entry' || panel.transaction || panel.template) setPanel({ type: 'entry' });
+        setPanel(panel?.type === 'entryMenu' ? null : { type: 'entryMenu' });
       }} />
     {owner && panel?.type === 'categories' && <Sheet title="Quản lý danh mục" close={close}>
       <CategoryManager categories={categoryRows}
@@ -899,6 +928,17 @@ const styles = StyleSheet.create({
   dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
   dockCenterPlus: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
   dockCenterPlusActive: { transform: [{ scale: 1.06 }], borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)' },
+  entryMenuBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, backgroundColor: 'rgba(9, 9, 11, 0.24)',
+    justifyContent: 'flex-end', paddingHorizontal: 16, paddingBottom: 92 },
+  entryMenuCard: { borderRadius: 24, padding: 10, gap: 8, ...glassSurface },
+  entryMenuOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: colors.light },
+  entryMenuOptionPrimary: { backgroundColor: colors.ink },
+  entryMenuIconDark: { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
+  entryMenuIconLight: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  entryMenuTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  entryMenuTitlePrimary: { fontSize: 15, fontWeight: '700', color: colors.white },
+  entryMenuSub: { fontSize: 12, color: colors.muted },
+  entryMenuSubPrimary: { fontSize: 12, color: 'rgba(255,255,255,0.75)' },
   dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
   dockLabelActive: { color: colors.white, fontWeight: '700' },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
