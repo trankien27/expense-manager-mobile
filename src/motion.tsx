@@ -4,6 +4,7 @@ import {
   AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import { useTheme } from './theme';
 
 export const motion = {
   duration: { fast: 140, normal: 260, slow: 380, launch: 420 },
@@ -202,10 +203,33 @@ const tabPaneStyles = StyleSheet.create({
 });
 
 export function LiquidBackdrop() {
-  return null;
+  const { palette } = useTheme();
+  return <View pointerEvents="none" style={[backdropStyles.root, { backgroundColor: palette.paper }]}>
+    <View style={[backdropStyles.topWash, { backgroundColor: palette.skyTop }]} />
+    <View style={[backdropStyles.midWash, { backgroundColor: palette.skyMid }]} />
+    <View style={[backdropStyles.cloudBigLeft, { backgroundColor: palette.cloudColor }]} />
+    <View style={[backdropStyles.cloudMidLeft, { backgroundColor: palette.cloudColor }]} />
+    <View style={[backdropStyles.cloudBigRight, { backgroundColor: palette.cloudColor }]} />
+    <View style={[backdropStyles.cloudMidRight, { backgroundColor: palette.cloudColor }]} />
+    <View style={[backdropStyles.cloudCenter, { backgroundColor: palette.cloudColor }]} />
+    <View style={[backdropStyles.bottomGlow, { backgroundColor: palette.skyBottom }]} />
+  </View>;
 }
 
+const backdropStyles = StyleSheet.create({
+  root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', zIndex: 0 },
+  topWash: { position: 'absolute', top: -80, left: -40, right: -40, height: 260, borderBottomLeftRadius: 180, borderBottomRightRadius: 180, opacity: 0.72 },
+  midWash: { position: 'absolute', top: 110, left: -60, right: -60, height: 220, borderRadius: 160, opacity: 0.55 },
+  cloudBigLeft: { position: 'absolute', top: 68, left: -42, width: 170, height: 110, borderRadius: 85, opacity: 0.78 },
+  cloudMidLeft: { position: 'absolute', top: 96, left: 68, width: 120, height: 84, borderRadius: 60, opacity: 0.72 },
+  cloudBigRight: { position: 'absolute', top: 52, right: -48, width: 185, height: 118, borderRadius: 90, opacity: 0.80 },
+  cloudMidRight: { position: 'absolute', top: 88, right: 74, width: 116, height: 78, borderRadius: 58, opacity: 0.68 },
+  cloudCenter: { position: 'absolute', top: 118, left: '34%', width: 150, height: 74, borderRadius: 50, opacity: 0.48 },
+  bottomGlow: { position: 'absolute', bottom: -90, left: -50, right: -50, height: 220, borderTopLeftRadius: 180, borderTopRightRadius: 180, opacity: 0.62 },
+});
+
 export function LaunchScreen({ label, delayMs = 0 }: { label: string; delayMs?: number }) {
+  const { palette, pillSurface } = useTheme();
   const reduced = useReduceMotion();
   const [visible, setVisible] = useState(delayMs === 0);
   const [opacity] = useState(() => new Animated.Value(reduced ? 1 : 0));
@@ -238,34 +262,34 @@ export function LaunchScreen({ label, delayMs = 0 }: { label: string; delayMs?: 
     return () => loop.stop();
   }, [opacity, pulse, reduced, scale, visible]);
 
-  return <View style={launchStyles.backdrop}>
+  return <View style={[launchStyles.backdrop, { backgroundColor: palette.paper }]}>
     <LiquidBackdrop />
     {visible && <Animated.View style={[launchStyles.center, { opacity, transform: [{ scale }] }]}>
-      <View style={launchStyles.logoFrame}>
+      <View style={[launchStyles.logoFrame, pillSurface, { borderRadius: 26 }]}>
         <Image source={require('../assets/icon.png')} style={launchStyles.logo} accessibilityLabel="Chi tiêu gia đình" />
       </View>
-      <Text style={launchStyles.title}>Chi tiêu gia đình</Text>
-      <Animated.Text style={[launchStyles.subtitle, { opacity: pulse }]}>{label}</Animated.Text>
+      <Text style={[launchStyles.title, { color: palette.ink }]}>Chi tiêu gia đình</Text>
+      <Animated.Text style={[launchStyles.subtitle, { opacity: pulse, color: palette.muted }]}>{label}</Animated.Text>
     </Animated.View>}
   </View>;
 }
 
 const launchStyles = StyleSheet.create({
   backdrop: {
-    flex: 1, backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center', padding: 24,
+    flex: 1, backgroundColor: '#FFF8FA', alignItems: 'center', justifyContent: 'center', padding: 24,
   },
   center: { alignItems: 'center', gap: 14, zIndex: 1 },
   logoFrame: {
-    width: 88, height: 88, borderRadius: 26, backgroundColor: Platform.OS === 'android' ? '#ffffff' : 'rgba(255, 255, 255, 0.92)',
-    borderWidth: 1, borderColor: 'rgba(9, 9, 11, 0.09)',
+    width: 88, height: 88, borderRadius: 26, backgroundColor: Platform.OS === 'android' ? '#FFFFFF' : 'rgba(255, 255, 255, 0.94)',
+    borderWidth: 1, borderColor: 'rgba(244, 107, 146, 0.18)',
     alignItems: 'center', justifyContent: 'center', padding: 8,
     ...(Platform.select({
-      ios: { shadowColor: '#09090b', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
+      ios: { shadowColor: '#D95B82', shadowOpacity: 0.14, shadowRadius: 18, shadowOffset: { width: 0, height: 8 } },
       android: { elevation: 4 },
-      default: { boxShadow: '0 10px 28px rgba(9, 9, 11, 0.08), inset 0 1.5px 1px rgba(255, 255, 255, 0.95)' },
+      default: { boxShadow: '0 10px 28px rgba(217, 91, 130, 0.12), inset 0 1.5px 1px rgba(255, 255, 255, 0.96)' },
     }) ?? {}),
   },
   logo: { width: 70, height: 70, borderRadius: 18 },
-  title: { fontSize: 24, fontWeight: '700', color: '#09090b', letterSpacing: -0.6 },
-  subtitle: { fontSize: 13, color: '#52525b', fontWeight: '500' },
+  title: { fontSize: 24, fontWeight: '700', color: '#2D2228', letterSpacing: -0.6 },
+  subtitle: { fontSize: 13, color: '#8A7580', fontWeight: '500' },
 });

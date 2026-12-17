@@ -8,7 +8,7 @@ import type { Account, Category, Fund, Invitation, Kind, Recurring, Transaction 
 import { radius, space } from './design';
 import { FadeSlide, LiquidBackdrop, motion, MotionPressable, useReduceMotion } from './motion';
 import { Action, colors, DateField, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, Options, Sheet } from './ui';
-import type { EntryPrefill } from './vietqr-scanner';
+import { useTheme } from './theme';
 
 const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/đ/g, 'd').trim();
@@ -17,20 +17,18 @@ const kinds = Object.entries(kindLabel).map(([value, label]) => ({ value, label 
 const categoriesByKind = kinds.filter(option => option.value !== 'transfer');
 const accountKinds = Object.entries(accountLabel).map(([value, label]) => ({ value, label }));
 
-export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, prefill, close, saved, categoryCreated }: {
+export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, close, saved, categoryCreated }: {
   fund: Fund; accounts: Account[]; categories: Category[]; recent?: Transaction[]; previous?: Transaction; template?: Recurring;
-  prefill?: EntryPrefill; close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
+  close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
 }) {
+  const { palette, surface, darkSurface, pillSurface } = useTheme();
   const active = accounts.filter(row => !row.archivedAt);
-  const preferredAccount = prefill?.preferredAccountKind
-    ? active.find(row => row.kind === prefill.preferredAccountKind)
-    : undefined;
   const owner = fund.role === 'owner';
   const prefilled = categories.find(row => !row.archivedAt && row.id === template?.categoryId)?.id;
   const [kind, setKind] = useState<Kind>(previous?.kind ?? 'expense');
-  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? prefill?.amount ?? '');
-  const [note, setNote] = useState(previous?.note ?? template?.note ?? prefill?.note ?? '');
-  const [account, setAccount] = useState(previous?.accountId ?? preferredAccount?.id ?? active[0]?.id ?? '');
+  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? '');
+  const [note, setNote] = useState(previous?.note ?? template?.note ?? '');
+  const [account, setAccount] = useState(previous?.accountId ?? active[0]?.id ?? '');
   const [target, setTarget] = useState(previous?.targetAccountId ?? '');
   const [category, setCategory] = useState(previous?.categoryId ?? prefilled ?? '');
   const [date, setDate] = useState(previous?.occurredOn ?? today());
@@ -220,7 +218,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
     return () => sub.remove();
   });
 
-  return <Animated.View style={[formStyles.entryOverlay, { opacity: sheetOpacity, transform: [{ translateY: sheetY }] }]}>
+  return <Animated.View style={[formStyles.entryOverlay, { backgroundColor: palette.paper, opacity: sheetOpacity, transform: [{ translateY: sheetY }] }]}>
     {addingCategory && kind !== 'transfer' ? <QuickCategoryForm fund={fund} kind={kind} categories={categories}
       close={() => setAddingCategory(false)} created={row => {
         categoryCreated?.(row);
@@ -229,32 +227,32 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
         setShowAllCategories(true);
         setCategory(row.id);
         setAddingCategory(false);
-      }} /> : <View style={formStyles.entryPage}>
+      }} /> : <View style={[formStyles.entryPage, { backgroundColor: palette.paper }]}>
       <LiquidBackdrop />
       <View style={formStyles.entryHeader}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={dismiss} scaleTo={0.92} style={formStyles.headerPillBtn}>
-          <Icon name="close" size={21} color={colors.ink} /></MotionPressable>
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Đóng" disabled={busy} onPress={dismiss} scaleTo={0.92} style={[formStyles.headerPillBtn, pillSurface]}>
+          <Icon name="close" size={21} color={palette.ink} /></MotionPressable>
         <MotionPressable accessibilityRole="button" accessibilityLabel="Chọn loại giao dịch" onPress={() => setKindPickerOpen(!kindPickerOpen)}
-          scaleTo={0.96} style={formStyles.kindDropdown}><Text style={formStyles.kindDropdownText}>{kindLabel[kind]}</Text>
-          <Icon name={kindPickerOpen ? 'chevron-up' : 'chevron-down'} size={15} color={colors.ink} /></MotionPressable>
+          scaleTo={0.96} style={[formStyles.kindDropdown, pillSurface]}><Text style={[formStyles.kindDropdownText, { color: palette.ink }]}>{kindLabel[kind]}</Text>
+          <Icon name={kindPickerOpen ? 'chevron-up' : 'chevron-down'} size={15} color={palette.ink} /></MotionPressable>
         <MotionPressable accessibilityRole="button" accessibilityLabel={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'}
-          disabled={busy} onPress={() => void save()} scaleTo={0.92} style={formStyles.headerSaveBtn}>
+          disabled={busy} onPress={() => void save()} scaleTo={0.92} style={[formStyles.headerSaveBtn, darkSurface]}>
           <Icon name="checkmark" size={22} color={colors.white} /></MotionPressable>
       </View>
-      {kindPickerOpen && <FadeSlide offset={-6} duration={150}><View style={formStyles.kindMenu}>{kinds.map(item => <MotionPressable key={item.value}
+      {kindPickerOpen && <FadeSlide offset={-6} duration={150}><View style={[formStyles.kindMenu, surface]}>{kinds.map(item => <MotionPressable key={item.value}
         accessibilityRole="button" accessibilityState={{ selected: item.value === kind }}
         onPress={() => { changeKind(item.value); setKindPickerOpen(false); }} style={formStyles.kindMenuItem}>
-        <Text style={[formStyles.kindMenuText, item.value === kind && { color: colors.green }]}>{item.label}</Text>
+        <Text style={[formStyles.kindMenuText, { color: palette.ink }, item.value === kind && { color: palette.accent }]}>{item.label}</Text>
         {item.value === kind && <Icon name="checkmark" size={18} />}</MotionPressable>)}</View></FadeSlide>}
       <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={formStyles.entryScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <MotionPressable accessibilityRole="button" accessibilityLabel="Nhập số tiền" onPress={() => setKeypadOpen(true)}
-            scaleTo={0.985} style={formStyles.amountCard}>
+            scaleTo={0.985} style={[formStyles.amountCard, surface]}>
             <Text style={formStyles.amountLabel}>Số tiền · {kindLabel[kind]}</Text>
             <Text style={[formStyles.amountDisplay, { color: amountColor }]}>{vnd ? formatMoney(vnd) : '0 ₫'}</Text>
             {calculation && <Text style={formStyles.amountHint}>{formatMoney(calculation.left.toString())} {calculation.operation} …</Text>}
           </MotionPressable>
-          {kind !== 'transfer' && <View style={formStyles.categoryCard}>
+          {kind !== 'transfer' && <View style={[formStyles.categoryCard, surface]}>
             <View style={formStyles.categoryTop}><View style={formStyles.categoryPreview}>
               {selectedCategory ? <CategoryIcon name={selectedCategory.name}
                 kind={kind === 'income' ? 'income' : 'expense'} size={35} />
@@ -334,7 +332,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
                 {autoFilled ? `Đã điền theo lịch sử · ${categoryFullName(suggestion, categories)}` : `Gợi ý theo lịch sử · ${categoryFullName(suggestion, categories)}`}</Text>
             </Pressable>}
           </View>}
-          <View style={[formStyles.noteCard, noteFocused && formStyles.noteCardFocused]}>
+          <View style={[formStyles.noteCard, surface, noteFocused && { borderColor: palette.accent, borderWidth: 2 }]}>
             <Icon name="document-text-outline" size={20} color={noteFocused ? colors.green : colors.muted} />
             <TextInput accessibilityLabel="Diễn giải" value={note} onChangeText={value => {
               setNote(value); setSuggested(null); setAutoFilled(false);
@@ -343,7 +341,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
               placeholder="Diễn giải · ví dụ Cà phê sáng"
               placeholderTextColor={colors.muted} maxLength={250} style={formStyles.noteInput} />
           </View>
-          <View style={formStyles.detailCard}>
+          <View style={[formStyles.detailCard, surface]}>
             <View style={formStyles.fundRow}><Icon name="wallet-outline" size={19} />
               <Text style={formStyles.fundName}>{fund.name}</Text></View>
             <Options label={kind === 'transfer' ? 'Nguồn chuyển' : 'Nguồn tiền'} value={account}
@@ -357,7 +355,7 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
               {[{ label: 'Hôm nay', value: todayDate }, { label: 'Hôm qua', value: yesterdayDate }].map(item =>
                 <MotionPressable key={item.value} accessibilityRole="button" accessibilityState={{ selected: date === item.value }}
                   onPress={() => setDate(item.value)} scaleTo={0.95}
-                  style={[formStyles.quickDateChip, date === item.value && formStyles.quickDateChipActive]}>
+                  style={[formStyles.quickDateChip, { borderColor: palette.border }, date === item.value && { borderColor: palette.accent, backgroundColor: palette.accent }]}>
                   <Text style={[formStyles.quickDateText, date === item.value && formStyles.quickDateTextActive]}>{item.label}</Text>
                 </MotionPressable>)}
             </View>
@@ -366,13 +364,13 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
           <ErrorNote error={error} />
           <Action label={previous ? 'Lưu thay đổi' : 'Lưu giao dịch'} icon="checkmark" loading={busy} onPress={() => void save()} />
         </ScrollView>
-        {keypadOpen && <View style={formStyles.keypad}>
+        {keypadOpen && <View style={[formStyles.keypad, pillSurface]}>
           <View style={formStyles.keypadGrid}>{[
             'AC', '÷', '×', 'backspace', '7', '8', '9', '−', '4', '5', '6', '+', '1', '2', '3', '=', '0', '000', '00', 'done',
           ].map(key => <Pressable key={key} accessibilityRole="button"
             accessibilityLabel={key === 'backspace' ? 'Xóa một số' : key === 'done' ? 'Xong' : key}
             onPress={() => pressKey(key)}
-            style={({ pressed }) => [formStyles.key, key === 'done' && formStyles.doneKey, pressed && formStyles.keyPressed]}>
+            style={({ pressed }) => [formStyles.key, { backgroundColor: palette.light }, key === 'done' && { backgroundColor: palette.accent }, pressed && formStyles.keyPressed]}>
             <Text style={[formStyles.keyText, key === 'done' && formStyles.doneKeyText]}>
               {key === 'backspace' ? '⌫' : key === 'done' ? 'Xong' : key}</Text>
           </Pressable>)}</View>
@@ -502,37 +500,37 @@ const formStyles = StyleSheet.create({
   categoryItem: { width: '25%', minHeight: 68, alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 3, borderRadius: 14 },
   categoryIconWrap: { borderRadius: 14, padding: 2, borderWidth: 1.5, borderColor: 'transparent' },
   favoriteStar: { position: 'absolute', top: 0, right: -6 },
-  categorySelected: { borderColor: colors.ink, backgroundColor: colors.light },
+  categorySelected: { borderColor: colors.green, backgroundColor: colors.light },
   categoryIcon: { width: 35, height: 35, borderRadius: 11, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
-  categoryAddIcon: { width: 39, height: 39, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.ink,
+  categoryAddIcon: { width: 39, height: 39, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.green,
     backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   categoryName: { color: colors.ink, fontSize: 11, fontWeight: '500', textAlign: 'center' },
   categorySubName: { color: colors.muted, fontSize: 9, textAlign: 'center' },
   categoryGroupList: { gap: 10 },
   categoryGroup: { gap: 6 },
   categoryParentRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 14, backgroundColor: colors.light },
-  categoryParentRowSelected: { backgroundColor: colors.ink },
+  categoryParentRowSelected: { backgroundColor: colors.green },
   categoryParentName: { flex: 1, color: colors.ink, fontSize: 13, fontWeight: '700' },
   categoryParentCount: { color: colors.muted, fontSize: 11, fontWeight: '500' },
   categoryChildGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingLeft: 14 },
   categoryChildChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  categoryChildChipSelected: { borderColor: colors.ink, backgroundColor: colors.ink },
+  categoryChildChipSelected: { borderColor: colors.green, backgroundColor: colors.green },
   categoryChildText: { color: colors.ink, fontSize: 12, fontWeight: '500' },
   categoryChildTextSelected: { color: colors.white, fontWeight: '600' },
-  categoryAddBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.ink, backgroundColor: colors.light },
-  categoryAddBarText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
+  categoryAddBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.green, backgroundColor: colors.light },
+  categoryAddBarText: { color: colors.green, fontSize: 13, fontWeight: '600' },
   detailCard: { borderRadius: 24, padding: space.md, gap: space.sm, ...glassSurface },
   quickDates: { flexDirection: 'row', gap: space.xs },
   quickDateChip: { minHeight: 38, paddingHorizontal: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border,
-    backgroundColor: 'rgba(255,255,255,0.72)', alignItems: 'center', justifyContent: 'center' },
-  quickDateChipActive: { borderColor: colors.ink, backgroundColor: colors.ink },
+    backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  quickDateChipActive: { borderColor: colors.green, backgroundColor: colors.green },
   quickDateText: { fontSize: 13, fontWeight: '500', color: colors.muted },
   quickDateTextActive: { color: colors.white, fontWeight: '600' },
   fundRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fundName: { color: colors.ink, fontSize: 15, fontWeight: '600' },
   noteCard: { minHeight: 54, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10,
     borderRadius: 20, ...glassSurface },
-  noteCardFocused: { borderColor: colors.ink, borderWidth: 2 },
+  noteCardFocused: { borderColor: colors.green, borderWidth: 2 },
   noteInput: { flex: 1, minHeight: 48, fontSize: 14, lineHeight: 20, color: colors.ink, paddingVertical: 8 },
   pressedSoft: { opacity: 0.72 },
   keyPressed: { backgroundColor: colors.light },
@@ -545,7 +543,7 @@ const formStyles = StyleSheet.create({
   keypadGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   key: { width: '24%', flexGrow: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: colors.light },
   keyText: { color: colors.ink, fontSize: 20, fontWeight: '600' },
-  doneKey: { backgroundColor: colors.ink },
+  doneKey: { backgroundColor: colors.green },
   doneKeyText: { color: colors.white, fontSize: 16, fontWeight: '700' },
   suggestion: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 },
   suggestionText: { color: colors.green, fontSize: 12, flex: 1 },

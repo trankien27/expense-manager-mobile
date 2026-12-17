@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
+import * as SecureStore from 'expo-secure-store';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { focusManager, QueryClient, QueryClientProvider, useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, cached, clearSession, enrollRefreshToken, logout, prepareOfflineData } from './src/api';
@@ -20,11 +21,10 @@ import {
 } from './src/sync';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
 import type { IconName } from './src/ui';
+import { loadSavedTheme, useTheme } from './src/theme';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
-import { VietQrScanner } from './src/vietqr-scanner';
-import type { EntryPrefill } from './src/vietqr-scanner';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
 const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: string; icon: IconName }> = [
@@ -36,16 +36,40 @@ const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: s
 ];
 type Tab = 'overview' | 'accounts' | 'history' | 'report' | 'settings';
 type ModalState =
-  | { type: 'funds' } | { type: 'createFund' } | { type: 'renameFund'; fund: Fund } | { type: 'accept' } | { type: 'invite' }
+  | { type: 'manageFunds' } | { type: 'createFund'; returnTo?: 'manageFunds' } | { type: 'renameFund'; fund: Fund; returnTo?: 'manageFunds' }
+  | { type: 'accept'; returnTo?: 'manageFunds' } | { type: 'invite' }
   | { type: 'confirmLogout' }
-  | { type: 'entryMenu' }
-  | { type: 'vietqr' }
-  | { type: 'entry'; transaction?: Transaction; template?: Recurring; prefill?: EntryPrefill }
+  | { type: 'entry'; transaction?: Transaction; template?: Recurring }
   | { type: 'categories' }
   | { type: 'resource'; item: Resource; returnTo?: 'categories' }
   | { type: 'transaction'; row: Transaction }
   | { type: 'member'; row: Member }
   | { type: 'revokeInvite'; row: Invitation };
+
+const lastFundKey = (userId: string) => `chi_tieu_last_fund_${userId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+
+async function loadLastFundId(userId: string): Promise<string> {
+  const key = lastFundKey(userId);
+  try {
+    if (Platform.OS === 'web') {
+      return (typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null) ?? '';
+    }
+    return (await SecureStore.getItemAsync(key)) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+async function saveLastFundId(userId: string, id: string): Promise<void> {
+  const key = lastFundKey(userId);
+  try {
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, id);
+      return;
+    }
+    await SecureStore.setItemAsync(key, id);
+  } catch { /* Non-fatal preference save failure. */ }
+}
 
 function syncLocalCacheForFund(client: QueryClient, fundId: string) {
   const root = `/funds/${fundId}`;
@@ -87,7 +111,11 @@ function syncLocalCacheForFund(client: QueryClient, fundId: string) {
 }
 
 export default function App() {
+  const { palette } = useTheme();
   const [localReady, setLocalReady] = useState(false);
+  useEffect(() => {
+    void loadSavedTheme();
+  }, []);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
       const active = state === 'active';
@@ -122,7 +150,7 @@ export default function App() {
     });
   }, []);
   return <SafeAreaProvider><QueryClientProvider client={queryClient}>
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: palette.paper }]}>
       <StatusBar style="dark" />
       {localReady ? <Session /> : <LaunchScreen label="Đang mở dữ liệu đã lưu…" delayMs={160} />}
     </SafeAreaView>
@@ -166,12 +194,15 @@ function Session() {
 }
 
 function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Promise<void> }) {
+  const { palette, surface, darkSurface, pillSurface } = useTheme();
   const client = useQueryClient();
   const funds = useQuery({ queryKey: ['funds'], queryFn: () => api<Fund[]>('/funds'),
     initialData: () => cached<Fund[]>('/funds'), initialDataUpdatedAt: 0 });
   const update = useQuery({ queryKey: ['app-update'], queryFn: checkForUpdates,
     enabled: Platform.OS === 'android', staleTime: 60 * 60 * 1000 });
   const [fundId, setFundId] = useState('');
+  const [savedFundId, setSavedFundId] = useState<string | null>(null);
+  const [fundMenuOpen, setFundMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
   const [panel, setPanel] = useState<ModalState | null>(null);
   const [error, setError] = useState('');
@@ -179,10 +210,28 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   const [manualSyncing, setManualSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
-  const fund = funds.data?.find(row => row.id === fundId) ?? null;
+  const fundRows = funds.data ?? [];
+  const resolvedFundId = fundId && fundRows.some(row => row.id === fundId)
+    ? fundId
+    : savedFundId && fundRows.some(row => row.id === savedFundId)
+      ? savedFundId
+      : (savedFundId !== null ? (fundRows[0]?.id ?? '') : '');
+  const fund = fundRows.find(row => row.id === resolvedFundId) ?? null;
   const activePending = fund ? pendingAll.filter(item => item.fundId === fund.id) : pendingAll;
   const bgSyncing = activePending.some(item => item.status === 'syncing');
   const queuedCount = activePending.filter(item => item.status === 'pending' || item.status === 'failed').length;
+  useEffect(() => {
+    let active = true;
+    void loadLastFundId(profile.id).then(id => {
+      if (active) setSavedFundId(id);
+    });
+    return () => { active = false; };
+  }, [profile.id]);
+  useEffect(() => {
+    if (resolvedFundId && resolvedFundId !== savedFundId) {
+      void saveLastFundId(profile.id, resolvedFundId);
+    }
+  }, [profile.id, resolvedFundId, savedFundId]);
   useEffect(() => {
     if (!syncNotice) return;
     const timer = setTimeout(() => setSyncNotice(''), 2200);
@@ -209,30 +258,33 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   }
   function select(id: string, next: Tab = 'overview') {
     setFundId(id);
+    setSavedFundId(id);
+    void saveLastFundId(profile.id, id);
     setTab(next);
+    setFundMenuOpen(false);
     setPanel(null);
   }
   const initial = profile.displayName.trim().charAt(0).toUpperCase() || 'U';
   const header = <View style={styles.header}>
     {!fund ? (
-      <View style={styles.userPill}>
-        <View style={styles.miniAvatar}><Text style={styles.miniAvatarText}>{initial}</Text></View>
-        <Text numberOfLines={1} style={styles.userPillText}>{profile.displayName}</Text>
+      <View style={[styles.userPill, pillSurface]}>
+        <View style={[styles.miniAvatar, { backgroundColor: palette.accent }]}><Text style={styles.miniAvatarText}>{initial}</Text></View>
+        <Text numberOfLines={1} style={[styles.userPillText, { color: palette.ink }]}>{profile.displayName}</Text>
       </View>
     ) : tab === 'history' ? (
       <View style={styles.headerLeft}>
         <IconButton label="Quay lại" name="arrow-back" onPress={() => setTab('overview')} />
-        <Text numberOfLines={1} style={styles.headerTitle}>Lịch sử</Text>
+        <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.ink }]}>Lịch sử</Text>
       </View>
     ) : tab === 'overview' ? (
-      <MotionPressable style={styles.fundPill} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
-        onPress={() => setPanel({ type: 'funds' })} scaleTo={0.96}>
-        <View style={styles.miniAvatar}><Text style={styles.miniAvatarText}>{initial}</Text></View>
-        <Text numberOfLines={1} style={styles.fundPillText}>{fund.name}</Text>
-        <Icon name="chevron-down" size={14} color={colors.ink} />
+      <MotionPressable style={[styles.fundPill, pillSurface]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+        onPress={() => setFundMenuOpen(open => !open)} scaleTo={0.96}>
+        <View style={[styles.miniAvatar, { backgroundColor: palette.accent }]}><Text style={styles.miniAvatarText}>{initial}</Text></View>
+        <Text numberOfLines={1} style={[styles.fundPillText, { color: palette.ink }]}>{fund.name}</Text>
+        <Icon name={fundMenuOpen ? 'chevron-up' : 'chevron-down'} size={14} color={palette.ink} />
       </MotionPressable>
     ) : (
-      <Text numberOfLines={1} style={styles.headerTitle}>
+      <Text numberOfLines={1} style={[styles.headerTitle, { color: palette.ink }]}>
         {tab === 'accounts' ? 'Tài khoản' : tab === 'report' ? 'Báo cáo' : 'Khác'}
       </Text>
     )}
@@ -242,10 +294,10 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
         <IconButton label="Lịch sử" name="time-outline" onPress={() => setTab('history')} />
       )}
       {fund && tab !== 'overview' && (
-        <MotionPressable style={styles.fundPillCompact} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
-          onPress={() => setPanel({ type: 'funds' })} scaleTo={0.96}>
-          <Text numberOfLines={1} style={styles.fundPillText}>{fund.name}</Text>
-          <Icon name="chevron-down" size={13} color={colors.ink} />
+        <MotionPressable style={[styles.fundPillCompact, pillSurface]} accessibilityRole="button" accessibilityLabel="Chọn quỹ"
+          onPress={() => setFundMenuOpen(open => !open)} scaleTo={0.96}>
+          <Text numberOfLines={1} style={[styles.fundPillText, { color: palette.ink }]}>{fund.name}</Text>
+          <Icon name={fundMenuOpen ? 'chevron-up' : 'chevron-down'} size={13} color={palette.ink} />
         </MotionPressable>
       )}
       {fund && tab === 'settings' && (
@@ -260,13 +312,14 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
     </View>
   </View>;
 
-  return <View style={styles.rootWrap}>
+  return <View style={[styles.rootWrap, { backgroundColor: palette.paper }]}>
     <LiquidBackdrop />
     <View style={styles.shell}>
       {header}
       <ErrorNote error={error || (funds.error ? message(funds.error) : '')} />
-      {funds.isPending ? <Loading label="Đang tải quỹ…" /> : fund ?
-        <FundWorkspace key={fund.id} fund={fund} profile={profile} tab={tab} changeTab={setTab} panel={panel} setPanel={setPanel}
+      {funds.isPending || (savedFundId === null && fundRows.length > 0) ? <Loading label="Đang tải quỹ…" /> : fund ?
+        <FundWorkspace key={fund.id} fund={fund} fundCount={fundRows.length} profile={profile} tab={tab} changeTab={next => { setFundMenuOpen(false); setTab(next); }}
+          panel={panel} setPanel={setPanel}
           update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
           checkUpdate={() => void update.refetch()} /> :
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
@@ -315,25 +368,82 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
             </View>
           </FadeSlide>
         </ScrollView>}
-      {panel?.type === 'funds' && <Sheet title="Quỹ của bạn" close={() => setPanel(null)}>
-        {funds.data?.map(row => <Action key={row.id} label={`${row.name} · ${roleLabel[row.role]}`} icon="wallet-outline"
-          tone={row.id === fund?.id ? 'primary' : 'light'} onPress={() => select(row.id)} />)}
-        <Action label="Tạo quỹ" icon="add" tone="light" onPress={() => setPanel({ type: 'createFund' })} />
-        <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
+      {fund && fundMenuOpen && <View style={styles.fundDropdownBackdrop}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Đóng chọn quỹ" style={StyleSheet.absoluteFill} onPress={() => setFundMenuOpen(false)} />
+        <FadeSlide offset={-8} duration={140} style={[styles.fundDropdown, surface, tab !== 'overview' && styles.fundDropdownRight]}>
+          <ScrollView style={styles.fundDropdownList} showsVerticalScrollIndicator={false}>
+            {fundRows.map(row => {
+              const active = row.id === fund.id;
+              return <MotionPressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: active }}
+                onPress={() => select(row.id, tab)} scaleTo={0.98}
+                style={[styles.fundDropdownItem, active && { backgroundColor: palette.light }]}>
+                <View style={[styles.fundDropdownIcon, { backgroundColor: palette.light }, active && { backgroundColor: palette.accent }]}>
+                  <Icon name="wallet-outline" size={16} color={active ? colors.white : palette.ink} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={[styles.fundDropdownName, { color: palette.ink }, active && { fontWeight: '700' }]}>{row.name}</Text>
+                  <Text style={[styles.fundDropdownRole, { color: palette.muted }]}>{roleLabel[row.role]}</Text>
+                </View>
+                {active && <Icon name="checkmark" size={17} color={palette.accent} />}
+              </MotionPressable>;
+            })}
+          </ScrollView>
+          <View style={[styles.fundDropdownDivider, { backgroundColor: palette.hairline }]} />
+          <MotionPressable accessibilityRole="button" accessibilityLabel="Quản lý quỹ"
+            onPress={() => { setFundMenuOpen(false); setPanel({ type: 'manageFunds' }); }} scaleTo={0.98}
+            style={styles.fundDropdownManage}>
+            <Icon name="settings-outline" size={17} color={palette.accent} />
+            <Text style={[styles.fundDropdownManageText, { color: palette.ink }]}>Quản lý quỹ</Text>
+            <Icon name="chevron-forward" size={15} color={palette.muted} />
+          </MotionPressable>
+        </FadeSlide>
+      </View>}
+      {panel?.type === 'manageFunds' && <Sheet title="Quản lý quỹ" close={() => setPanel(null)}>
+        <View style={styles.fundCards}>
+          {fundRows.map(row => {
+            const active = row.id === fund?.id;
+            return <MotionPressable key={row.id} accessibilityRole="button" accessibilityLabel={`Chọn quỹ ${row.name}`}
+              onPress={() => select(row.id)} scaleTo={0.98}
+              style={[styles.fundCard, surface, active && darkSurface]}>
+              <View style={[styles.fundCardIcon, { backgroundColor: palette.light }, active && styles.fundCardIconPrimary]}>
+                <Icon name="wallet-outline" size={22} color={active ? colors.white : palette.accent} />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.fundCardName, { color: palette.ink }, active && { color: colors.white }]} numberOfLines={1}>{row.name}</Text>
+                <View style={styles.fundMetaRow}>
+                  <View style={[styles.fundRoleBadge, { backgroundColor: palette.light }, active && styles.fundRoleBadgePrimary]}>
+                    <Text style={[styles.fundRoleText, { color: palette.muted }, active && { color: colors.white }]}>{roleLabel[row.role]}</Text>
+                  </View>
+                  {active && <Text style={styles.fundActiveTag}>Đang chọn</Text>}
+                </View>
+              </View>
+              {row.role === 'owner' && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Đổi tên quỹ ${row.name}`}
+                  hitSlop={8} onPress={event => { event.stopPropagation(); setPanel({ type: 'renameFund', fund: row, returnTo: 'manageFunds' }); }}
+                  style={({ pressed }) => [styles.fundEditBtn, { backgroundColor: palette.light }, active && styles.fundEditBtnPrimary, pressed && { opacity: 0.68 }]}>
+                  <Icon name="create-outline" size={18} color={active ? colors.white : palette.accent} />
+                </Pressable>
+              )}
+              <Icon name="chevron-forward" size={18} color={active ? 'rgba(255,255,255,0.7)' : palette.muted} />
+            </MotionPressable>;
+          })}
+        </View>
+        <Action label="Tạo quỹ mới" icon="add" onPress={() => setPanel({ type: 'createFund', returnTo: 'manageFunds' })} />
+        <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept', returnTo: 'manageFunds' })} />
       </Sheet>}
-      {panel?.type === 'createFund' && <NewFundForm close={() => setPanel(null)} saved={row => {
+      {panel?.type === 'createFund' && <NewFundForm close={() => setPanel(panel.returnTo === 'manageFunds' ? { type: 'manageFunds' } : null)} saved={row => {
         client.setQueryData<Fund[]>(['funds'], existing => [...(existing ?? []), row]);
         select(row.id, 'settings');
         void client.invalidateQueries({ queryKey: ['funds'] });
       }} />}
-      {panel?.type === 'renameFund' && <RenameFundForm fund={panel.fund} close={() => setPanel(null)} saved={row => {
+      {panel?.type === 'renameFund' && <RenameFundForm fund={panel.fund} close={() => setPanel(panel.returnTo === 'manageFunds' ? { type: 'manageFunds' } : null)} saved={row => {
         client.setQueryData<Fund[]>(['funds'], existing =>
           existing?.map(item => item.id === row.id ? { ...item, name: row.name } : item) ?? [row]);
-        setPanel(null);
+        setPanel(panel.returnTo === 'manageFunds' ? { type: 'manageFunds' } : null);
         setSyncNotice('Đã đổi tên quỹ');
         void client.invalidateQueries({ queryKey: ['funds'] });
       }} />}
-      {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(null)} accepted={row => {
+      {panel?.type === 'accept' && <AcceptInvitation close={() => setPanel(panel.returnTo === 'manageFunds' ? { type: 'manageFunds' } : null)} accepted={row => {
         void client.invalidateQueries({ queryKey: ['funds'] }).then(() => select(row));
       }} />}
       {panel?.type === 'confirmLogout' && <Sheet title="Còn giao dịch chưa đồng bộ" close={() => setPanel(null)}>
@@ -352,8 +462,8 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   </View>;
 }
 
-function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update, updatePending, updateError, checkUpdate }: {
-  fund: Fund; profile: Profile; tab: Tab; changeTab: (next: Tab) => void; panel: ModalState | null; setPanel: (next: ModalState | null) => void;
+function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPanel, update, updatePending, updateError, checkUpdate }: {
+  fund: Fund; fundCount: number; profile: Profile; tab: Tab; changeTab: (next: Tab) => void; panel: ModalState | null; setPanel: (next: ModalState | null) => void;
   update?: UpdateCheck; updatePending: boolean; updateError: string; checkUpdate: () => void;
 }) {
   const client = useQueryClient();
@@ -591,19 +701,18 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
             <MotionPressable accessibilityRole="button" onPress={() => changeTab('accounts')} style={styles.quickLink} scaleTo={0.95}><Icon name="wallet-outline" size={25} /><Text style={styles.quickLabel}>Tài khoản</Text></MotionPressable>
             <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={25} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
           </View></Card>
-          <FundSettings fund={fund} accounts={accountRows} categories={categoryRows}
+          <FundSettings fund={fund} fundCount={fundCount} accounts={accountRows} categories={categoryRows}
             members={members.data ?? []} invitations={invitations.data ?? []}
             editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
             manageCategories={() => setPanel({ type: 'categories' })}
+            manageFunds={() => setPanel({ type: 'manageFunds' })}
             invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
             revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} />
         </View>}
       </ScrollView>
     </TabPane>
-    {canRecord && panel?.type === 'vietqr' && <VietQrScanner close={close} onNotify={notify}
-      onContinueToEntry={prefill => setPanel({ type: 'entry', prefill })} />}
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
-      previous={panel.transaction} template={panel.template} prefill={panel.prefill} close={close}
+      previous={panel.transaction} template={panel.template} close={close}
       saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
       categoryCreated={row => {
         client.setQueryData<Category[]>([root, 'categories'], existing =>
@@ -611,38 +720,15 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
         void client.invalidateQueries({ queryKey: [root, 'categories'] });
         notify(`Đã thêm danh mục "${row.name}"`);
       }} />}
-    {canRecord && panel?.type === 'entryMenu' && <View style={styles.entryMenuBackdrop}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu ghi chép" style={StyleSheet.absoluteFill} onPress={close} />
-      <FadeSlide offset={16} duration={160} style={styles.entryMenuCard}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel="Chuyển khoản bằng quét mã"
-          onPress={() => setPanel({ type: 'vietqr' })} scaleTo={0.96} style={[styles.entryMenuOption, styles.entryMenuOptionPrimary]}>
-          <View style={styles.entryMenuIconDark}><Icon name="qr-code-outline" size={22} color={colors.white} /></View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.entryMenuTitlePrimary}>Chuyển khoản</Text>
-            <Text style={styles.entryMenuSubPrimary}>Quét mã · Mở app ngân hàng</Text>
-          </View>
-          <Icon name="chevron-forward" size={16} color="rgba(255,255,255,0.75)" />
-        </MotionPressable>
-        <MotionPressable accessibilityRole="button" accessibilityLabel="Ghi chi tiêu tiền mặt"
-          onPress={() => setPanel({ type: 'entry', prefill: { preferredAccountKind: 'cash' } })} scaleTo={0.96} style={styles.entryMenuOption}>
-          <View style={styles.entryMenuIconLight}><Icon name="cash-outline" size={22} color={colors.ink} /></View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.entryMenuTitle}>Tiền mặt</Text>
-            <Text style={styles.entryMenuSub}>Ghi thu chi trực tiếp</Text>
-          </View>
-          <Icon name="chevron-forward" size={16} color={colors.muted} />
-        </MotionPressable>
-      </FadeSlide>
-    </View>}
-    <FloatingDock tab={tab} entryActive={canRecord && (panel?.type === 'entry' || panel?.type === 'vietqr' || panel?.type === 'entryMenu')}
+    <FloatingDock tab={tab} entryActive={canRecord && panel?.type === 'entry'}
       changeTab={next => {
-        if (panel?.type === 'entry' || panel?.type === 'vietqr' || panel?.type === 'entryMenu') setPanel(null);
+        if (panel?.type === 'entry') setPanel(null);
         changeTab(next);
       }}
       canRecord={canRecord && activeAccount}
       hasUpdate={update?.status === 'update'}
       openEntry={() => {
-        setPanel(panel?.type === 'entryMenu' ? null : { type: 'entryMenu' });
+        if (panel?.type !== 'entry' || panel.transaction || panel.template) setPanel({ type: 'entry' });
       }} />
     {owner && panel?.type === 'categories' && <Sheet title="Quản lý danh mục" close={close}>
       <CategoryManager categories={categoryRows}
@@ -669,6 +755,7 @@ function FundWorkspace({ fund, profile, tab, changeTab, panel, setPanel, update,
 }
 
 function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: number; onPress: () => void }) {
+  const { palette, pillSurface } = useTheme();
   const reduced = useReduceMotion();
   const [spin] = useState(() => new Animated.Value(0));
 
@@ -687,11 +774,11 @@ function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: nu
 
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   return <MotionPressable accessibilityRole="button" accessibilityLabel="Đồng bộ dữ liệu"
-    onPress={onPress} scaleTo={0.92} style={styles.syncIconBtn}>
+    onPress={onPress} scaleTo={0.92} style={[styles.syncIconBtn, pillSurface]}>
     <Animated.View style={{ transform: [{ rotate }] }}>
-      <Icon name="refresh-outline" size={20} color={colors.ink} />
+      <Icon name="refresh-outline" size={20} color={palette.accent} />
     </Animated.View>
-    {count > 0 && <View style={styles.syncCountBadge}>
+    {count > 0 && <View style={[styles.syncCountBadge, { backgroundColor: palette.accent }]}>
       <Text style={styles.syncCountText}>{count > 9 ? '9+' : count}</Text>
     </View>}
   </MotionPressable>;
@@ -700,6 +787,7 @@ function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: nu
 function FloatingDock({ tab, entryActive = false, changeTab, canRecord, hasUpdate, openEntry }: {
   tab: Tab; entryActive?: boolean; changeTab: (next: Tab) => void; canRecord: boolean; hasUpdate?: boolean; openEntry: () => void;
 }) {
+  const { palette, pillSurface, darkSurface } = useTheme();
   const reduced = useReduceMotion();
   const [innerWidth, setInnerWidth] = useState(0);
   const activeIndex = entryActive ? -1 : dockItems.findIndex(item => item.id === tab);
@@ -717,18 +805,18 @@ function FloatingDock({ tab, entryActive = false, changeTab, canRecord, hasUpdat
   }, [activeIndex, pillX, reduced, slotWidth]);
 
   return <View style={styles.dockWrap}>
-    <View style={styles.dockBar}>
+    <View style={[styles.dockBar, pillSurface]}>
       <View style={styles.dockInner} onLayout={event => setInnerWidth(event.nativeEvent.layout.width)}>
         {slotWidth > 0 && activeIndex >= 0 && (
           <Animated.View pointerEvents="none"
-            style={[styles.dockPill, { width: slotWidth, transform: [{ translateX: pillX }] }]} />
+            style={[styles.dockPill, { backgroundColor: palette.blush, width: slotWidth, transform: [{ translateX: pillX }] }]} />
         )}
         {dockItems.map(item => {
           if (item.id === 'entry') {
             return <MotionPressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
               accessibilityState={{ disabled: !canRecord, selected: entryActive }} disabled={!canRecord}
               onPress={openEntry} scaleTo={0.9} style={[styles.dockItem, !canRecord && { opacity: 0.35 }]}>
-              <View style={[styles.dockCenterPlus, entryActive && styles.dockCenterPlusActive]}>
+              <View style={[styles.dockCenterPlus, darkSurface, entryActive && styles.dockCenterPlusActive]}>
                 <Icon name="add" size={24} color={colors.white} />
               </View>
             </MotionPressable>;
@@ -738,9 +826,9 @@ function FloatingDock({ tab, entryActive = false, changeTab, canRecord, hasUpdat
           return <MotionPressable key={tabId} accessibilityRole="tab" accessibilityLabel={item.label}
             accessibilityState={{ selected }} onPress={() => changeTab(tabId)}
             scaleTo={0.94} style={styles.dockItem}>
-            <Icon name={item.icon} size={20} color={selected ? colors.white : colors.muted} />
-            {item.id === 'settings' && hasUpdate && <View style={styles.updateDot} />}
-            <Text style={[styles.dockLabel, selected && styles.dockLabelActive]}>{item.label}</Text>
+            <Icon name={item.icon} size={20} color={selected ? palette.accent : palette.muted} />
+            {item.id === 'settings' && hasUpdate && <View style={[styles.updateDot, { backgroundColor: palette.accent }]} />}
+            <Text style={[styles.dockLabel, { color: palette.muted }, selected && { color: palette.accent, fontWeight: '700' }]}>{item.label}</Text>
           </MotionPressable>;
         })}
       </View>
@@ -900,7 +988,7 @@ const styles = StyleSheet.create({
   fundPillCompact: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14,
     borderRadius: 999, maxWidth: 180, ...glassPillSurface },
   fundPillText: { fontSize: 13, fontWeight: '700', color: colors.ink, flexShrink: 1 },
-  miniAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  miniAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center' },
   miniAvatarText: { color: colors.white, fontSize: 13, fontWeight: '700' },
   subtitle: { color: colors.muted, fontSize: 13 },
   content: { padding: 16, paddingTop: 8, paddingBottom: 108, gap: 14 },
@@ -908,7 +996,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, width: '100%', maxWidth: 490, alignSelf: 'center', justifyContent: 'center', gap: 12, padding: 18 },
   loader: { padding: 18, gap: 8, alignItems: 'center' },
   profileRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
-  avatar: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.ink },
+  avatar: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.green },
   avatarText: { color: colors.white, fontSize: 24, fontWeight: '700' },
   profileName: { color: colors.ink, fontSize: 20, fontWeight: '700' },
   quickLinks: { flexDirection: 'row', gap: 8 },
@@ -918,29 +1006,18 @@ const styles = StyleSheet.create({
   updateIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   updateDetail: { color: colors.ink, fontSize: 14, lineHeight: 20 },
   updateProgressTrack: { height: 7, borderRadius: 5, overflow: 'hidden', backgroundColor: colors.light },
-  updateProgressFill: { height: 7, backgroundColor: colors.ink },
-  newBadge: { backgroundColor: colors.ink, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  updateProgressFill: { height: 7, backgroundColor: colors.green },
+  newBadge: { backgroundColor: colors.green, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   newBadgeText: { color: colors.white, fontSize: 11, fontWeight: '600' },
   dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, zIndex: 25 },
   dockBar: { borderRadius: 30, padding: 5, ...glassPillSurface },
   dockInner: { flexDirection: 'row', alignItems: 'center', position: 'relative' },
-  dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.ink },
+  dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.blush },
   dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
-  dockCenterPlus: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
-  dockCenterPlusActive: { transform: [{ scale: 1.06 }], borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)' },
-  entryMenuBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20, backgroundColor: 'rgba(9, 9, 11, 0.24)',
-    justifyContent: 'flex-end', paddingHorizontal: 16, paddingBottom: 92 },
-  entryMenuCard: { borderRadius: 24, padding: 10, gap: 8, ...glassSurface },
-  entryMenuOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: colors.light },
-  entryMenuOptionPrimary: { backgroundColor: colors.ink },
-  entryMenuIconDark: { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
-  entryMenuIconLight: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  entryMenuTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  entryMenuTitlePrimary: { fontSize: 15, fontWeight: '700', color: colors.white },
-  entryMenuSub: { fontSize: 12, color: colors.muted },
-  entryMenuSubPrimary: { fontSize: 12, color: 'rgba(255,255,255,0.75)' },
+  dockCenterPlus: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
+  dockCenterPlusActive: { transform: [{ scale: 1.06 }], borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)' },
   dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
-  dockLabelActive: { color: colors.white, fontWeight: '700' },
+  dockLabelActive: { color: colors.green, fontWeight: '700' },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
     gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, ...glassPillSurface },
   activeFilterText: { fontSize: 13, fontWeight: '600', color: colors.ink },
@@ -949,7 +1026,7 @@ const styles = StyleSheet.create({
     borderRadius: 16, ...glassSurface },
   syncBannerError: { backgroundColor: 'rgba(9, 9, 11, 0.08)', borderColor: 'rgba(9, 9, 11, 0.2)' },
   syncBannerText: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.ink },
-  syncBannerAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.ink },
+  syncBannerAction: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.green },
   syncBannerActionText: { fontSize: 12, fontWeight: '600', color: colors.white },
   fundSelectBody: { padding: 16, paddingTop: 18, paddingBottom: 36, gap: 16 },
   fundSelectIntro: { gap: 4 },
@@ -962,12 +1039,27 @@ const styles = StyleSheet.create({
   fundRoleBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.light },
   fundRoleBadgePrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundRoleText: { fontSize: 11, fontWeight: '600', color: colors.muted },
+  fundMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  fundActiveTag: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.78)' },
+  fundDropdownBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 40 },
+  fundDropdown: { position: 'absolute', top: 62, left: 16, width: 268, maxWidth: '82%', borderRadius: 20, padding: 6, ...glassSurface },
+  fundDropdownRight: { left: undefined, right: 16 },
+  fundDropdownList: { maxHeight: 240 },
+  fundDropdownItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 10, borderRadius: 14 },
+  fundDropdownItemActive: { backgroundColor: colors.light },
+  fundDropdownIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
+  fundDropdownIconActive: { backgroundColor: colors.green },
+  fundDropdownName: { fontSize: 14, fontWeight: '600', color: colors.ink },
+  fundDropdownRole: { fontSize: 11, color: colors.muted },
+  fundDropdownDivider: { height: 1, backgroundColor: colors.hairline, marginVertical: 4, marginHorizontal: 8 },
+  fundDropdownManage: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 14 },
+  fundDropdownManageText: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.ink },
   fundEditBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   fundEditBtnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundSelectActions: { gap: 10, paddingTop: 4 },
-  updateDot: { position: 'absolute', top: 6, right: 16, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.ink },
+  updateDot: { position: 'absolute', top: 6, right: 16, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green },
   syncIconBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassPillSurface },
   syncCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
-    backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.white },
+    backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.white },
   syncCountText: { color: colors.white, fontSize: 10, fontWeight: '700' },
 });

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Chi tiêu gia đình",
     "slug": "chi-tieu-mobile",
-    "version": "1.0.21",
+    "version": "1.0.22",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "splash": {
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.trankien.expensemanager",
-      "versionCode": 22,
+      "versionCode": 23,
       "permissions": ["REQUEST_INSTALL_PACKAGES"],
       "adaptiveIcon": {
         "backgroundColor": "#FEF4E8",
@@ -30,13 +30,7 @@
     "plugins": [
       "expo-secure-store",
       "@react-native-community/datetimepicker",
-      "expo-sqlite",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Cho phép Chi tiêu gia đình dùng camera để quét mã QR chuyển khoản."
-        }
-      ]
+      "expo-sqlite"
     ]
   }
 }

@@ -8,6 +8,8 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { radius, space } from './design';
 import { AnimatedBar, AnimatedProgress, FadeSlide, MotionPressable } from './motion';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, SectionTitle } from './ui';
+import { setThemeId, themes, useTheme } from './theme';
+import type { ThemeId } from './theme';
 
 export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void }) {
   const [register, setRegister] = useState(false);
@@ -65,10 +67,11 @@ export function Overview({ summary, monthly, recent, accounts, categories, goHis
   summary?: Summary; monthly?: Monthly; recent: Transaction[]; accounts: Account[]; categories: Category[];
   goHistory: () => void; goAccounts: () => void; addAccount?: () => void; selectTransaction?: (row: Transaction) => void;
 }) {
+  const { palette, surface, darkSurface } = useTheme();
   const [hideBalance, setHideBalance] = useState(false);
   const activeWallets = summary?.accounts.filter(row => !row.archivedAt).slice(0, 2) ?? [];
   return <>
-    {summary && <FadeSlide offset={10}><View style={styles.heroDark}>
+    {summary && <FadeSlide offset={10}><View style={[styles.heroDark, darkSurface]}>
       <View style={styles.split}>
         <Pressable accessibilityRole="button" accessibilityLabel="Xem tài khoản" onPress={goAccounts}
           style={({ pressed }) => [styles.balanceTitleBtn, pressed && styles.pressed]}>
@@ -111,16 +114,16 @@ export function Overview({ summary, monthly, recent, accounts, categories, goHis
       <View style={styles.walletStrip}>
         {activeWallets.map(row => (
           <MotionPressable key={row.id} accessibilityRole="button" accessibilityLabel={row.name}
-            onPress={goAccounts} scaleTo={0.97} style={styles.walletTile}>
+            onPress={goAccounts} scaleTo={0.97} style={[styles.walletTile, surface]}>
             <View style={styles.split}>
-              <View style={styles.walletTileIcon}>
-                <Icon name={row.kind === 'cash' ? 'cash-outline' : 'card-outline'} size={18} color={colors.ink} />
+              <View style={[styles.walletTileIcon, { backgroundColor: palette.light }]}>
+                <Icon name={row.kind === 'cash' ? 'cash-outline' : 'card-outline'} size={18} color={palette.accent} />
               </View>
-              <Text style={styles.walletKind}>{accountLabel[row.kind]}</Text>
+              <Text style={[styles.walletKind, { color: palette.muted }]}>{accountLabel[row.kind]}</Text>
             </View>
             <View style={{ gap: 2 }}>
-              <Text numberOfLines={1} style={styles.walletTileName}>{row.name}</Text>
-              <Text numberOfLines={1} adjustsFontSizeToFit style={styles.walletTileAmount}>
+              <Text numberOfLines={1} style={[styles.walletTileName, { color: palette.muted }]}>{row.name}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.walletTileAmount, { color: palette.ink }]}>
                 {hideBalance ? '•••••• ₫' : formatMoney(row.balance)}
               </Text>
             </View>
@@ -146,25 +149,26 @@ export function Overview({ summary, monthly, recent, accounts, categories, goHis
 export function AccountsView({ summary, fund, accounts, addAccount, editAccount }: {
   summary?: Summary; fund: Fund; accounts: Account[]; addAccount?: () => void; editAccount?: (row: Account) => void;
 }) {
+  const { palette, darkSurface } = useTheme();
   const active = summary?.accounts.filter(row => !row.archivedAt) ?? [];
   const archived = summary?.accounts.filter(row => row.archivedAt) ?? [];
   const accountRow = (row: Summary['accounts'][number]) => {
     const item = accounts.find(account => account.id === row.id);
-    const body = <><View style={styles.accountSymbol}><Icon name={row.kind === 'cash' ? 'cash-outline' : 'card-outline'} size={23} /></View>
-      <View style={styles.rowBody}><Text style={styles.accountName}>{row.name}</Text>
-        <Text style={styles.hint}>{accountLabel[row.kind]} · {row.archivedAt ? 'Ngừng dùng' : 'Đang dùng'}</Text></View>
-      <View style={{ alignItems: 'flex-end', gap: 3 }}><Text style={styles.amount}>{formatMoney(row.balance)}</Text>
-        {item && editAccount && <Text style={styles.linkText}>Chi tiết</Text>}</View></>;
+    const body = <><View style={[styles.accountSymbol, { backgroundColor: palette.light }]}><Icon name={row.kind === 'cash' ? 'cash-outline' : 'card-outline'} size={23} /></View>
+      <View style={styles.rowBody}><Text style={[styles.accountName, { color: palette.ink }]}>{row.name}</Text>
+        <Text style={[styles.hint, { color: palette.muted }]}>{accountLabel[row.kind]} · {row.archivedAt ? 'Ngừng dùng' : 'Đang dùng'}</Text></View>
+      <View style={{ alignItems: 'flex-end', gap: 3 }}><Text style={[styles.amount, { color: palette.ink }]}>{formatMoney(row.balance)}</Text>
+        {item && editAccount && <Text style={[styles.linkText, { color: palette.muted }]}>Chi tiết</Text>}</View></>;
     return item && editAccount ? <MotionPressable key={row.id} accessibilityRole="button" onPress={() => editAccount(item)}
-      scaleTo={0.985} style={styles.accountRow}>{body}</MotionPressable>
-      : <View key={row.id} style={styles.accountRow}>{body}</View>;
+      scaleTo={0.985} style={[styles.accountRow, { borderColor: palette.hairline }]}>{body}</MotionPressable>
+      : <View key={row.id} style={[styles.accountRow, { borderColor: palette.hairline }]}>{body}</View>;
   };
   return <>
-    {summary && <View style={styles.accountHero}><Text style={styles.accountHeroLabel}>Tổng tài sản trong quỹ</Text>
+    {summary && <View style={[styles.accountHero, darkSurface]}><Text style={styles.accountHeroLabel}>Tổng tài sản trong quỹ</Text>
       <Text selectable style={styles.accountHeroAmount}>{formatMoney(summary.totalBalance)}</Text>
       <Text style={styles.accountHeroHint}>{fund.name} · {summary.accounts.length} nguồn tiền</Text></View>}
     <Card><View style={styles.split}><SectionTitle>Tài khoản đang dùng</SectionTitle>
-      {addAccount && <Pressable accessibilityRole="button" onPress={addAccount} style={styles.smallAdd}><Icon name="add" size={20} color={colors.white} /></Pressable>}</View>
+      {addAccount && <Pressable accessibilityRole="button" onPress={addAccount} style={[styles.smallAdd, { backgroundColor: palette.accent }]}><Icon name="add" size={20} color={colors.white} /></Pressable>}</View>
       {active.length ? active.map(accountRow) : <Empty title="Chưa có nguồn tiền" detail="Thêm ví tiền mặt hoặc tài khoản ngân hàng." />}</Card>
     {archived.length > 0 && <Card><SectionTitle>Đã ngừng dùng</SectionTitle>{archived.map(accountRow)}</Card>}
   </>;
@@ -237,7 +241,7 @@ export function HistoryCard({ title, rows, accounts, categories, select, grouped
 type TrendMonth = { month: string; data?: Monthly };
 type CategoryLevel = 'parent' | 'child';
 
-const chartPalette = ['#09090b', '#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#71717a'];
+const chartPalette = ['#F46B92', '#8B7AE8', '#44B38A', '#F5A64B', '#5CA4E8', '#E06BB8', '#52B7B7', '#A595A0'];
 const levelOptions: readonly { value: CategoryLevel; label: string; detail: string }[] = [
   { value: 'parent', label: 'Nhóm chính', detail: 'Gộp chi tiêu theo nhóm chính' },
   { value: 'child', label: 'Mục chi tiết', detail: 'Thống kê chi tiết từng hạng mục' },
@@ -333,6 +337,7 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
   recurring: Recurring[]; goAccounts: () => void; reuse?: (row: Recurring) => void;
   selectCategory?: (categoryId: string | null, includeChildren?: boolean) => void; selectMonth?: (month: string) => void;
 }) {
+  const { palette, surface, darkSurface, pillSurface } = useTheme();
   const [categoryLevel, setCategoryLevel] = useState<CategoryLevel>('parent');
   const [levelMenuOpen, setLevelMenuOpen] = useState(false);
   const [activeSliceKey, setActiveSliceKey] = useState<string | null>(null);
@@ -406,6 +411,7 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
       ]
     : aggregated;
 
+  const activePalette = palette.chartPalette;
   const donutSlices: DonutSlice[] = chartItems.map((row, index) => {
     const num = Number(row.amount);
     return {
@@ -413,7 +419,7 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
       label: row.name,
       amount: num,
       percent: expense > 0 ? Math.round(num / expense * 100) : 0,
-      color: chartPalette[index % chartPalette.length],
+      color: activePalette[index % activePalette.length],
     };
   });
   const colorByKey = new Map(donutSlices.map(slice => [slice.key, slice.color]));
@@ -422,8 +428,8 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
   const maxTrend = Math.max(1, ...trend.flatMap(row => row.data
     ? [Number(row.data.totalIncome), Number(row.data.totalExpense)] : []));
   return <>
-    <View style={styles.reportMonth}>{monthControl}</View>
-    <FadeSlide offset={10}><View style={styles.heroDark}>
+    <View style={[styles.reportMonth, pillSurface]}>{monthControl}</View>
+    <FadeSlide offset={10}><View style={[styles.heroDark, darkSurface]}>
       <Text style={styles.heroEyebrow}>ĐÃ CHI THÁNG NÀY</Text>
       <Text selectable adjustsFontSizeToFit numberOfLines={1} style={styles.heroAmount}>{formatMoney(monthly.totalExpense)}</Text>
       <View style={styles.reportCompareDark}>
@@ -501,9 +507,9 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
       }) : <Empty title="Chưa có khoản chi trong tháng" detail="Ghi khoản chi đầu tiên để xem danh mục sử dụng tiền." icon="bar-chart-outline" />}
     </Card></FadeSlide>
     <FadeSlide delay={110} offset={12}><Card><View style={styles.split}><SectionTitle>Xu hướng thu chi</SectionTitle>
-      <View style={styles.reportLegend}><View style={[styles.reportLegendDot, { backgroundColor: colors.ink }]} /><Text style={styles.reportLegendText}>Thu</Text>
-        <View style={[styles.reportLegendDot, { backgroundColor: '#a1a1aa' }]} /><Text style={styles.reportLegendText}>Chi</Text></View></View>
-      {trend.some(row => row.data) ? <View style={styles.reportChart}>
+      <View style={styles.reportLegend}><View style={[styles.reportLegendDot, { backgroundColor: palette.income }]} /><Text style={styles.reportLegendText}>Thu</Text>
+        <View style={[styles.reportLegendDot, { backgroundColor: palette.accent }]} /><Text style={styles.reportLegendText}>Chi</Text></View></View>
+      {trend.some(row => row.data) ? <View style={[styles.reportChart, { borderColor: palette.hairline }]}>
         {trend.map(row => {
           const income = Number(row.data?.totalIncome ?? 0);
           const outgo = Number(row.data?.totalExpense ?? 0);
@@ -512,17 +518,17 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
           const outHeight = outgo > 0 ? Math.max(4, outgo / maxTrend * 83) : row.data ? 0 : 3;
           return <MotionPressable key={row.month} accessibilityRole="button" disabled={!selectMonth}
             onPress={() => selectMonth?.(row.month)} scaleTo={0.94}
-            style={[styles.reportChartGroup, active && styles.reportChartGroupActive]}
+            style={[styles.reportChartGroup, active && { backgroundColor: palette.light }]}
             accessibilityLabel={row.data
               ? `${monthLabel(row.month)}: thu ${formatMoney(String(income))}, chi ${formatMoney(String(outgo))}`
               : `${monthLabel(row.month)}: chưa tải dữ liệu`}>
             <View style={styles.reportChartBars}>
-              <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{income > 0 ? shortMoney(String(income)) : ''}</Text>
-                <AnimatedBar height={incHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? colors.ink : colors.border }]} /></View>
-              <View style={styles.reportChartColumn}><Text style={styles.reportChartValue}>{outgo > 0 ? shortMoney(String(outgo)) : ''}</Text>
-                <AnimatedBar height={outHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? '#a1a1aa' : colors.border }]} /></View>
+              <View style={styles.reportChartColumn}><Text style={[styles.reportChartValue, { color: palette.ink }]}>{income > 0 ? shortMoney(String(income)) : ''}</Text>
+                <AnimatedBar height={incHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? palette.income : palette.border }]} /></View>
+              <View style={styles.reportChartColumn}><Text style={[styles.reportChartValue, { color: palette.ink }]}>{outgo > 0 ? shortMoney(String(outgo)) : ''}</Text>
+                <AnimatedBar height={outHeight} style={[styles.reportChartBar, { backgroundColor: row.data ? palette.accent : palette.border }]} /></View>
             </View>
-            <Text style={[styles.reportChartMonth, active && styles.reportChartMonthActive]}>T{Number(row.month.slice(5))}</Text>
+            <Text style={[styles.reportChartMonth, { color: palette.muted }, active && { color: palette.ink, fontWeight: '700' }]}>T{Number(row.month.slice(5))}</Text>
           </MotionPressable>;
         })}
       </View> : <Text style={styles.hint}>Chưa có dữ liệu xu hướng.</Text>}
@@ -530,7 +536,7 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
         `${monthLabel(monthly.month)} · Thu ${shortMoney(monthly.totalIncome)} · Chi ${shortMoney(monthly.totalExpense)}`}</Text>
     </Card></FadeSlide>
     {summary && <MotionPressable accessibilityRole="button" accessibilityLabel="Xem tài sản hiện có" onPress={goAccounts}
-      scaleTo={0.98} style={styles.reportAsset}>
+      scaleTo={0.98} style={[styles.reportAsset, surface]}>
       <View style={styles.reportAssetIcon}><Icon name="wallet-outline" size={25} /></View>
       <View style={styles.reportAssetBody}><Text style={styles.reportAssetLabel}>Tài sản hiện có</Text>
         <Text selectable style={styles.reportAssetAmount} numberOfLines={1} adjustsFontSizeToFit>{formatMoney(summary.totalBalance)}</Text></View>
@@ -546,14 +552,52 @@ export function Report({ monthly, summary, categories = [], monthControl, trend,
   </>;
 }
 
-export function FundSettings({ fund, accounts, categories, members, invitations, editAccount, manageCategories, invite, manageMember, revokeInvitation }: {
-  fund: Fund; accounts: Account[]; categories: Category[]; members: Member[]; invitations: Invitation[];
-  editAccount: (row?: Account) => void; manageCategories: () => void; invite: () => void;
+export function FundSettings({ fund, fundCount = 1, accounts, categories, members, invitations, editAccount, manageCategories, manageFunds, invite, manageMember, revokeInvitation }: {
+  fund: Fund; fundCount?: number; accounts: Account[]; categories: Category[]; members: Member[]; invitations: Invitation[];
+  editAccount: (row?: Account) => void; manageCategories: () => void; manageFunds?: () => void; invite: () => void;
   manageMember: (row: Member) => void; revokeInvitation: (row: Invitation) => void;
 }) {
-  if (fund.role !== 'owner') return <Card><SectionTitle>Quỹ đang sử dụng</SectionTitle>
-    <Text style={styles.hint}>{fund.name} · {roleLabel[fund.role]}</Text>
+  const { id: themeId, palette } = useTheme();
+  const themeCard = <Card>
+    <SectionTitle>Giao diện</SectionTitle>
+    <View style={styles.themeGrid}>
+      {(['sky', 'rose'] as ThemeId[]).map(optionId => {
+        const option = themes[optionId];
+        const active = themeId === optionId;
+        return <MotionPressable key={optionId} accessibilityRole="button" accessibilityState={{ selected: active }}
+          onPress={() => setThemeId(optionId)} scaleTo={0.97}
+          style={[styles.themeOption, { borderColor: active ? option.accent : palette.border, backgroundColor: option.paper }]}>
+          <View style={[styles.themeSwatch, { backgroundColor: option.skyTop }]}>
+            <View style={[styles.themeSwatchCloud, { backgroundColor: option.cloudColor }]} />
+            <View style={[styles.themeSwatchPill, { backgroundColor: option.accent }]} />
+          </View>
+          <View style={styles.themeOptionFoot}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.themeOptionTitle, { color: option.ink }]}>{option.label}</Text>
+              <Text style={[styles.themeOptionSub, { color: option.muted }]}>{option.subtitle}</Text>
+            </View>
+            {active && <View style={[styles.themeCheck, { backgroundColor: option.accent }]}>
+              <Icon name="checkmark" size={13} color={colors.white} />
+            </View>}
+          </View>
+        </MotionPressable>;
+      })}
+    </View>
   </Card>;
+  const manageFundCard = manageFunds ? <Card>
+    <SectionTitle>Quỹ</SectionTitle>
+    <SettingRow title="Quản lý quỹ"
+      leading={<View style={[styles.symbol, { backgroundColor: palette.light }]}><Icon name="folder-open-outline" size={19} color={palette.accent} /></View>}
+      onPress={manageFunds}
+      detail={`${fund.name} · ${fundCount} quỹ`} />
+  </Card> : null;
+  if (fund.role !== 'owner') return <>
+    {themeCard}
+    {manageFundCard}
+    <Card><SectionTitle>Quỹ đang sử dụng</SectionTitle>
+      <Text style={styles.hint}>{fund.name} · {roleLabel[fund.role]}</Text>
+    </Card>
+  </>;
   const activeCategories = categories.filter(row => !row.archivedAt);
   const rootCount = activeCategories.filter(row => !row.parentId).length;
   const childCount = activeCategories.length - rootCount;
@@ -561,6 +605,8 @@ export function FundSettings({ fund, accounts, categories, members, invitations,
     ? `${rootCount} nhóm chính · ${childCount} mục con`
     : `${activeCategories.length} danh mục đang dùng`;
   return <>
+    {themeCard}
+    {manageFundCard}
     <Card><View style={styles.split}><SectionTitle>Nguồn tiền</SectionTitle>
       <Action label="Thêm nguồn" icon="add" tone="light" onPress={() => editAccount()} /></View>
       {accounts.map(row => <SettingRow key={row.id} title={row.name} onPress={() => editAccount(row)}
@@ -669,8 +715,8 @@ export const styles = StyleSheet.create({
   heroLabel: { color: 'rgba(255,255,255,0.78)', fontSize: 13, fontWeight: '500' },
   heroAmount: { fontSize: 32, color: colors.white, fontWeight: '700', letterSpacing: -1.2 },
   heroMetrics: { flexDirection: 'row', gap: 10, paddingTop: 4 },
-  heroMetricBox: { flex: 1, padding: 12, borderRadius: 18, gap: 4, backgroundColor: 'rgba(255,255,255,0.10)',
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },
+  heroMetricBox: { flex: 1, padding: 12, borderRadius: 18, gap: 4, backgroundColor: 'rgba(255,255,255,0.20)',
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
   heroMetricHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   heroMetricLabel: { color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '500' },
   heroMetricValue: { color: colors.white, fontSize: 15, fontWeight: '700' },
@@ -695,7 +741,7 @@ export const styles = StyleSheet.create({
   accountSymbol: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   accountName: { color: colors.ink, fontSize: 16, fontWeight: '600' },
   linkText: { color: colors.muted, fontSize: 11, fontWeight: '600' },
-  smallAdd: { backgroundColor: colors.ink, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  smallAdd: { backgroundColor: colors.green, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   reportMonth: { alignSelf: 'center', width: '100%', maxWidth: 280, borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 4, ...glassPillSurface },
   reportCompareDark: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: 'rgba(255,255,255,0.14)' },
   reportCompareDarkText: { fontSize: 11, fontWeight: '600', color: colors.white },
@@ -708,8 +754,8 @@ export const styles = StyleSheet.create({
   reportCategoryName: { flexShrink: 1, color: colors.ink, fontSize: 13, fontWeight: '600' },
   reportCategoryAmount: { color: colors.ink, fontSize: 12, fontWeight: '700' },
   reportCategoryPercent: { color: colors.muted, fontSize: 12, minWidth: 32, textAlign: 'right' },
-  reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(9,9,11,0.08)', marginLeft: 41 },
-  reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: colors.ink },
+  reportCategoryTrack: { height: 7, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.light, marginLeft: 41 },
+  reportCategoryFill: { height: 7, borderRadius: 4, backgroundColor: colors.green },
   selectBox: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.light },
   selectBoxText: { fontSize: 12, fontWeight: '600', color: colors.ink },
@@ -728,7 +774,7 @@ export const styles = StyleSheet.create({
   donutLegend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   donutLegendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,
     borderRadius: 999, backgroundColor: colors.light, maxWidth: '48%' },
-  donutLegendPillActive: { backgroundColor: colors.ink },
+  donutLegendPillActive: { backgroundColor: colors.green },
   donutLegendDot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
   donutLegendName: { fontSize: 11, fontWeight: '600', color: colors.ink, flexShrink: 1 },
   donutLegendPct: { fontSize: 11, fontWeight: '500', color: colors.muted },
@@ -768,9 +814,18 @@ export const styles = StyleSheet.create({
   filterPills: { flexDirection: 'row', gap: 8 },
   filterPill: { minHeight: 38, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border,
     backgroundColor: 'rgba(255,255,255,0.78)', alignItems: 'center', justifyContent: 'center' },
-  filterPillActive: { borderColor: colors.ink, backgroundColor: colors.ink },
+  filterPillActive: { borderColor: colors.green, backgroundColor: colors.green },
   filterPillText: { fontSize: 13, fontWeight: '500', color: colors.muted },
   filterPillTextActive: { color: colors.white, fontWeight: '600' },
+  themeGrid: { flexDirection: 'row', gap: 10 },
+  themeOption: { flex: 1, borderRadius: 18, borderWidth: 1.5, overflow: 'hidden', padding: 8, gap: 8 },
+  themeSwatch: { height: 52, borderRadius: 12, overflow: 'hidden', position: 'relative', justifyContent: 'flex-end', padding: 8 },
+  themeSwatchCloud: { position: 'absolute', top: -10, right: -10, width: 54, height: 36, borderRadius: 24 },
+  themeSwatchPill: { width: 34, height: 10, borderRadius: 999 },
+  themeOptionFoot: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  themeOptionTitle: { fontSize: 13, fontWeight: '700' },
+  themeOptionSub: { fontSize: 11 },
+  themeCheck: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   symbol: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light },
   rowBody: { flex: 1, gap: 3 },
   rowTitle: { fontSize: 14, fontWeight: '500', color: colors.ink, flexShrink: 1 },
