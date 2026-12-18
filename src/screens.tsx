@@ -8,8 +8,8 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { radius, space } from './design';
 import { AnimatedBar, AnimatedProgress, FadeSlide, MotionPressable } from './motion';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, SectionTitle } from './ui';
-import { setThemeId, themes, useTheme } from './theme';
-import type { ThemeId } from './theme';
+import { setTabBarStyleId, TabBarPreview, tabBarStyles, useTabBarStyle } from './tab-bar';
+import { setThemeId, themeOrder, themes, useTheme } from './theme';
 
 export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void }) {
   const [register, setRegister] = useState(false);
@@ -558,31 +558,88 @@ export function FundSettings({ fund, fundCount = 1, accounts, categories, member
   manageMember: (row: Member) => void; revokeInvitation: (row: Invitation) => void;
 }) {
   const { id: themeId, palette } = useTheme();
-  const themeCard = <Card>
-    <SectionTitle>Giao diện</SectionTitle>
-    <View style={styles.themeGrid}>
-      {(['sky', 'rose'] as ThemeId[]).map(optionId => {
-        const option = themes[optionId];
-        const active = themeId === optionId;
-        return <MotionPressable key={optionId} accessibilityRole="button" accessibilityState={{ selected: active }}
-          onPress={() => setThemeId(optionId)} scaleTo={0.97}
-          style={[styles.themeOption, { borderColor: active ? option.accent : palette.border, backgroundColor: option.paper }]}>
-          <View style={[styles.themeSwatch, { backgroundColor: option.skyTop }]}>
-            <View style={[styles.themeSwatchCloud, { backgroundColor: option.cloudColor }]} />
-            <View style={[styles.themeSwatchPill, { backgroundColor: option.accent }]} />
-          </View>
-          <View style={styles.themeOptionFoot}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.themeOptionTitle, { color: option.ink }]}>{option.label}</Text>
-              <Text style={[styles.themeOptionSub, { color: option.muted }]}>{option.subtitle}</Text>
-            </View>
-            {active && <View style={[styles.themeCheck, { backgroundColor: option.accent }]}>
-              <Icon name="checkmark" size={13} color={colors.white} />
-            </View>}
-          </View>
-        </MotionPressable>;
-      })}
-    </View>
+  const tabBarStyleId = useTabBarStyle();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [appearanceTab, setAppearanceTab] = useState<'theme' | 'tabBar'>('theme');
+  const activeTabBar = tabBarStyles.find(item => item.id === tabBarStyleId) ?? tabBarStyles[0];
+  const appearanceCard = <Card>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: appearanceOpen }}
+      onPress={() => setAppearanceOpen(open => !open)}
+      style={({ pressed }) => [styles.appearanceHeader, pressed && styles.pressed]}>
+      <View style={[styles.symbol, { backgroundColor: palette.light }]}>
+        <Icon name="color-palette-outline" size={19} color={palette.accent} />
+      </View>
+      <View style={styles.rowBody}>
+        <Text style={[styles.appearanceTitle, { color: palette.ink }]}>Tuỳ chỉnh giao diện</Text>
+        <Text numberOfLines={1} style={[styles.hint, { color: palette.muted }]}>{palette.label} · {activeTabBar.label}</Text>
+      </View>
+      <Icon name={appearanceOpen ? 'chevron-up' : 'chevron-down'} size={18} color={palette.muted} />
+    </Pressable>
+    {appearanceOpen && <View style={styles.appearanceBody}>
+      <View style={[styles.appearanceTabs, { backgroundColor: palette.light }]}>
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: appearanceTab === 'theme' }}
+          onPress={() => setAppearanceTab('theme')}
+          style={[styles.appearanceTabBtn, appearanceTab === 'theme' && { backgroundColor: palette.accent }]}>
+          <Icon name="color-palette-outline" size={15} color={appearanceTab === 'theme' ? colors.white : palette.muted} />
+          <Text style={[styles.appearanceTabText, { color: appearanceTab === 'theme' ? colors.white : palette.muted }]}>
+            Chủ đề ({themeOrder.length})
+          </Text>
+        </Pressable>
+        <Pressable accessibilityRole="tab" accessibilityState={{ selected: appearanceTab === 'tabBar' }}
+          onPress={() => setAppearanceTab('tabBar')}
+          style={[styles.appearanceTabBtn, appearanceTab === 'tabBar' && { backgroundColor: palette.accent }]}>
+          <Icon name="apps-outline" size={15} color={appearanceTab === 'tabBar' ? colors.white : palette.muted} />
+          <Text style={[styles.appearanceTabText, { color: appearanceTab === 'tabBar' ? colors.white : palette.muted }]}>
+            Tab bar ({tabBarStyles.length})
+          </Text>
+        </Pressable>
+      </View>
+      {appearanceTab === 'theme' ? (
+        <View style={styles.themeGrid}>
+          {themeOrder.map((optionId, index) => {
+            const option = themes[optionId];
+            const active = themeId === optionId;
+            return <MotionPressable key={optionId} accessibilityRole="button" accessibilityState={{ selected: active }}
+              onPress={() => setThemeId(optionId)} scaleTo={0.97}
+              style={[styles.themeOption, { borderColor: active ? option.accent : palette.border, backgroundColor: option.paper }]}>
+              <View style={[styles.themeSwatch, { backgroundColor: option.skyTop }]}>
+                <View style={[styles.themeSwatchCloud, { backgroundColor: option.cloudColor }]} />
+                <View style={[styles.themeSwatchPill, { backgroundColor: option.accent }]} />
+              </View>
+              <View style={styles.themeOptionFoot}>
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[styles.themeOptionTitle, { color: option.ink }]}>{index + 1}. {option.label}</Text>
+                  <Text numberOfLines={1} style={[styles.themeOptionSub, { color: option.muted }]}>{option.subtitle}</Text>
+                </View>
+                {active && <View style={[styles.themeCheck, { backgroundColor: option.accent }]}>
+                  <Icon name="checkmark" size={13} color={colors.white} />
+                </View>}
+              </View>
+            </MotionPressable>;
+          })}
+        </View>
+      ) : (
+        <View style={styles.tabBarGrid}>
+          {tabBarStyles.map((option, index) => {
+            const active = tabBarStyleId === option.id;
+            return <MotionPressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: active }}
+              onPress={() => setTabBarStyleId(option.id)} scaleTo={0.97}
+              style={[styles.tabBarOption, { borderColor: active ? palette.accent : palette.border, backgroundColor: active ? palette.light : palette.paper }]}>
+              <TabBarPreview styleId={option.id} palette={palette} />
+              <View style={styles.themeOptionFoot}>
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[styles.themeOptionTitle, { color: palette.ink }]}>{index + 1}. {option.label}</Text>
+                  <Text numberOfLines={1} style={[styles.themeOptionSub, { color: palette.muted }]}>{option.subtitle}</Text>
+                </View>
+                {active && <View style={[styles.themeCheck, { backgroundColor: palette.accent }]}>
+                  <Icon name="checkmark" size={13} color={colors.white} />
+                </View>}
+              </View>
+            </MotionPressable>;
+          })}
+        </View>
+      )}
+    </View>}
   </Card>;
   const manageFundCard = manageFunds ? <Card>
     <SectionTitle>Quỹ</SectionTitle>
@@ -592,7 +649,7 @@ export function FundSettings({ fund, fundCount = 1, accounts, categories, member
       detail={`${fund.name} · ${fundCount} quỹ`} />
   </Card> : null;
   if (fund.role !== 'owner') return <>
-    {themeCard}
+    {appearanceCard}
     {manageFundCard}
     <Card><SectionTitle>Quỹ đang sử dụng</SectionTitle>
       <Text style={styles.hint}>{fund.name} · {roleLabel[fund.role]}</Text>
@@ -605,7 +662,7 @@ export function FundSettings({ fund, fundCount = 1, accounts, categories, member
     ? `${rootCount} nhóm chính · ${childCount} mục con`
     : `${activeCategories.length} danh mục đang dùng`;
   return <>
-    {themeCard}
+    {appearanceCard}
     {manageFundCard}
     <Card><View style={styles.split}><SectionTitle>Nguồn tiền</SectionTitle>
       <Action label="Thêm nguồn" icon="add" tone="light" onPress={() => editAccount()} /></View>
@@ -817,15 +874,25 @@ export const styles = StyleSheet.create({
   filterPillActive: { borderColor: colors.green, backgroundColor: colors.green },
   filterPillText: { fontSize: 13, fontWeight: '500', color: colors.muted },
   filterPillTextActive: { color: colors.white, fontWeight: '600' },
-  themeGrid: { flexDirection: 'row', gap: 10 },
-  themeOption: { flex: 1, borderRadius: 18, borderWidth: 1.5, overflow: 'hidden', padding: 8, gap: 8 },
-  themeSwatch: { height: 52, borderRadius: 12, overflow: 'hidden', position: 'relative', justifyContent: 'flex-end', padding: 8 },
-  themeSwatchCloud: { position: 'absolute', top: -10, right: -10, width: 54, height: 36, borderRadius: 24 },
-  themeSwatchPill: { width: 34, height: 10, borderRadius: 999 },
+  appearanceHeader: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 46 },
+  appearanceTitle: { fontSize: 15, fontWeight: '700' },
+  appearanceBody: { gap: 12, paddingTop: 4 },
+  appearanceTabs: { flexDirection: 'row', padding: 4, borderRadius: 14, gap: 4 },
+  appearanceTabBtn: {
+    flex: 1, minHeight: 38, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+  },
+  appearanceTabText: { fontSize: 13, fontWeight: '700' },
+  themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  themeOption: { width: '48%', flexGrow: 1, borderRadius: 16, borderWidth: 1.5, overflow: 'hidden', padding: 7, gap: 7 },
+  themeSwatch: { height: 48, borderRadius: 12, overflow: 'hidden', position: 'relative', justifyContent: 'flex-end', padding: 7 },
+  themeSwatchCloud: { position: 'absolute', top: -10, right: -10, width: 52, height: 34, borderRadius: 24 },
+  themeSwatchPill: { width: 32, height: 9, borderRadius: 999 },
   themeOptionFoot: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   themeOptionTitle: { fontSize: 13, fontWeight: '700' },
   themeOptionSub: { fontSize: 11 },
   themeCheck: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  tabBarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tabBarOption: { width: '48%', flexGrow: 1, borderRadius: 16, borderWidth: 1.5, overflow: 'hidden', padding: 7, gap: 7 },
   symbol: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.light },
   rowBody: { flex: 1, gap: 3 },
   rowTitle: { fontSize: 14, fontWeight: '500', color: colors.ink, flexShrink: 1 },

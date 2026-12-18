@@ -13,27 +13,20 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { InviteForm, memberRoles, NewFundForm, RenameFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
-import { FadeSlide, LaunchScreen, LiquidBackdrop, motion, MotionPressable, TabPane, useReduceMotion } from './src/motion';
+import { FadeSlide, LaunchScreen, LiquidBackdrop, MotionPressable, TabPane, useReduceMotion } from './src/motion';
 import { AccountsView, CategoryManager, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
 import {
   deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
   retryFailedMutations, subscribePending, triggerSync,
 } from './src/sync';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
-import type { IconName } from './src/ui';
+import { BottomTabBar, loadSavedTabBarStyle } from './src/tab-bar';
 import { loadSavedTheme, useTheme } from './src/theme';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10000 } } });
-const dockItems: ReadonlyArray<{ id: Exclude<Tab, 'history'> | 'entry'; label: string; icon: IconName }> = [
-  { id: 'overview', label: 'Tổng quan', icon: 'home-outline' },
-  { id: 'accounts', label: 'Ví', icon: 'wallet-outline' },
-  { id: 'entry', label: 'Ghi chép', icon: 'add' },
-  { id: 'report', label: 'Báo cáo', icon: 'pie-chart-outline' },
-  { id: 'settings', label: 'Khác', icon: 'grid-outline' },
-];
 type Tab = 'overview' | 'accounts' | 'history' | 'report' | 'settings';
 type ModalState =
   | { type: 'manageFunds' } | { type: 'createFund'; returnTo?: 'manageFunds' } | { type: 'renameFund'; fund: Fund; returnTo?: 'manageFunds' }
@@ -115,6 +108,7 @@ export default function App() {
   const [localReady, setLocalReady] = useState(false);
   useEffect(() => {
     void loadSavedTheme();
+    void loadSavedTabBarStyle();
   }, []);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
@@ -720,7 +714,7 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
         void client.invalidateQueries({ queryKey: [root, 'categories'] });
         notify(`Đã thêm danh mục "${row.name}"`);
       }} />}
-    <FloatingDock tab={tab} entryActive={canRecord && panel?.type === 'entry'}
+    <BottomTabBar tab={tab} entryActive={canRecord && panel?.type === 'entry'}
       changeTab={next => {
         if (panel?.type === 'entry') setPanel(null);
         changeTab(next);
@@ -782,58 +776,6 @@ function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: nu
       <Text style={styles.syncCountText}>{count > 9 ? '9+' : count}</Text>
     </View>}
   </MotionPressable>;
-}
-
-function FloatingDock({ tab, entryActive = false, changeTab, canRecord, hasUpdate, openEntry }: {
-  tab: Tab; entryActive?: boolean; changeTab: (next: Tab) => void; canRecord: boolean; hasUpdate?: boolean; openEntry: () => void;
-}) {
-  const { palette, pillSurface, darkSurface } = useTheme();
-  const reduced = useReduceMotion();
-  const [innerWidth, setInnerWidth] = useState(0);
-  const activeIndex = entryActive ? -1 : dockItems.findIndex(item => item.id === tab);
-  const [pillX] = useState(() => new Animated.Value(0));
-  const slotWidth = innerWidth > 0 ? innerWidth / dockItems.length : 0;
-
-  useEffect(() => {
-    if (slotWidth <= 0 || activeIndex < 0) return;
-    const target = activeIndex * slotWidth;
-    if (reduced) {
-      pillX.setValue(target);
-      return;
-    }
-    Animated.spring(pillX, { toValue: target, ...motion.liquidSpring }).start();
-  }, [activeIndex, pillX, reduced, slotWidth]);
-
-  return <View style={styles.dockWrap}>
-    <View style={[styles.dockBar, pillSurface]}>
-      <View style={styles.dockInner} onLayout={event => setInnerWidth(event.nativeEvent.layout.width)}>
-        {slotWidth > 0 && activeIndex >= 0 && (
-          <Animated.View pointerEvents="none"
-            style={[styles.dockPill, { backgroundColor: palette.blush, width: slotWidth, transform: [{ translateX: pillX }] }]} />
-        )}
-        {dockItems.map(item => {
-          if (item.id === 'entry') {
-            return <MotionPressable key={item.id} accessibilityRole="button" accessibilityLabel={item.label}
-              accessibilityState={{ disabled: !canRecord, selected: entryActive }} disabled={!canRecord}
-              onPress={openEntry} scaleTo={0.9} style={[styles.dockItem, !canRecord && { opacity: 0.35 }]}>
-              <View style={[styles.dockCenterPlus, darkSurface, entryActive && styles.dockCenterPlusActive]}>
-                <Icon name="add" size={24} color={colors.white} />
-              </View>
-            </MotionPressable>;
-          }
-          const tabId = item.id;
-          const selected = !entryActive && tabId === tab;
-          return <MotionPressable key={tabId} accessibilityRole="tab" accessibilityLabel={item.label}
-            accessibilityState={{ selected }} onPress={() => changeTab(tabId)}
-            scaleTo={0.94} style={styles.dockItem}>
-            <Icon name={item.icon} size={20} color={selected ? palette.accent : palette.muted} />
-            {item.id === 'settings' && hasUpdate && <View style={[styles.updateDot, { backgroundColor: palette.accent }]} />}
-            <Text style={[styles.dockLabel, { color: palette.muted }, selected && { color: palette.accent, fontWeight: '700' }]}>{item.label}</Text>
-          </MotionPressable>;
-        })}
-      </View>
-    </View>
-  </View>;
 }
 
 function Loading({ label }: { label: string }) {
@@ -1009,15 +951,6 @@ const styles = StyleSheet.create({
   updateProgressFill: { height: 7, backgroundColor: colors.green },
   newBadge: { backgroundColor: colors.green, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   newBadgeText: { color: colors.white, fontSize: 11, fontWeight: '600' },
-  dockWrap: { position: 'absolute', left: 16, right: 16, bottom: 12, zIndex: 25 },
-  dockBar: { borderRadius: 30, padding: 5, ...glassPillSurface },
-  dockInner: { flexDirection: 'row', alignItems: 'center', position: 'relative' },
-  dockPill: { position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 24, backgroundColor: colors.blush },
-  dockItem: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderRadius: 24, gap: 2, zIndex: 1 },
-  dockCenterPlus: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', ...glassDarkSurface },
-  dockCenterPlusActive: { transform: [{ scale: 1.06 }], borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)' },
-  dockLabel: { color: colors.muted, fontSize: 10, fontWeight: '600' },
-  dockLabelActive: { color: colors.green, fontWeight: '700' },
   activeFilter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start',
     gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, ...glassPillSurface },
   activeFilterText: { fontSize: 13, fontWeight: '600', color: colors.ink },
@@ -1057,7 +990,6 @@ const styles = StyleSheet.create({
   fundEditBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   fundEditBtnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundSelectActions: { gap: 10, paddingTop: 4 },
-  updateDot: { position: 'absolute', top: 6, right: 16, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green },
   syncIconBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassPillSurface },
   syncCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
     backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.white },
