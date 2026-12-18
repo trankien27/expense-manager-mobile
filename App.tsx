@@ -20,6 +20,12 @@ import {
   retryFailedMutations, subscribePending, triggerSync,
 } from './src/sync';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, Options, SectionTitle, Sheet, Toast } from './src/ui';
+import { loadFundBudget, loadSavedReminder } from './src/extras';
+import {
+  BudgetOverviewCard, BudgetSheet, DailyReminderBanner, ExpenseCalendarCard, ExportReportCard,
+  filterTransactions, HistorySearchBar, ReminderSettingsCard,
+} from './src/features';
+import type { AmountBand, HistoryViewMode } from './src/features';
 import { BottomTabBar, loadSavedTabBarStyle } from './src/tab-bar';
 import { loadSavedTheme, useTheme } from './src/theme';
 import { checkForUpdates } from './src/updates';
@@ -36,6 +42,7 @@ type ModalState =
   | { type: 'categories' }
   | { type: 'resource'; item: Resource; returnTo?: 'categories' }
   | { type: 'transaction'; row: Transaction }
+  | { type: 'budget' }
   | { type: 'member'; row: Member }
   | { type: 'revokeInvite'; row: Invitation };
 
@@ -109,6 +116,7 @@ export default function App() {
   useEffect(() => {
     void loadSavedTheme();
     void loadSavedTabBarStyle();
+    void loadSavedReminder();
   }, []);
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => {
@@ -467,11 +475,21 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
   const [accountFilter, setAccountFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [categoryIncludeChildren, setCategoryIncludeChildren] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [amountBand, setAmountBand] = useState<AmountBand>('all');
+  const [historyViewMode, setHistoryViewMode] = useState<HistoryViewMode>('list');
+  const [selectedDay, setSelectedDay] = useState('');
   const [toast, setToast] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [visited, setVisited] = useState<Record<Tab, boolean>>({
     overview: true, accounts: false, report: false, history: false, settings: false,
   });
+  useEffect(() => {
+    void loadFundBudget(fund.id);
+  }, [fund.id]);
+  useEffect(() => {
+    setSelectedDay('');
+  }, [month]);
   useEffect(() => {
     setVisited(prev => (prev[tab] ? prev : { ...prev, [tab]: true }));
   }, [tab]);
@@ -608,17 +626,45 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
   </>;
 
   const pullRefresh = <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />;
+  const loadedHistoryRows = history.data?.pages.flatMap(page => page.items) ?? [];
+  const filteredHistoryRows = filterTransactions(loadedHistoryRows, {
+    query: searchQuery, amountBand, selectedDay, accounts: accountRows, categories: categoryRows,
+  });
+
+  async function fetchAllMonthTransactions(): Promise<Transaction[]> {
+    const collected: Transaction[] = [];
+    let cursor = '';
+    try {
+      for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+        const query = new URLSearchParams({ month });
+        if (cursor) query.set('cursor', cursor);
+        const page = await api<TransactionPage>(`${root}/transactions?${query}`);
+        collected.push(...page.items);
+        if (!page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+      return collected;
+    } catch {
+      const fallback = cached<TransactionPage>(`${root}/transactions?${new URLSearchParams({ month })}`);
+      return fallback?.items ?? loadedHistoryRows;
+    }
+  }
 
   return <>
     <TabPane active={tab === 'overview'} mounted={tab === 'overview' || visited.overview}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
         {sharedStatus}
         {overviewPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <DailyReminderBanner
+            recent={recent.data?.items ?? []}
+            onRecord={canRecord && activeAccount ? () => setPanel({ type: 'entry' }) : undefined} />
           <Overview summary={summary.data} monthly={monthly.data} recent={recent.data?.items.slice(0, 4) ?? []}
             accounts={accountRows} categories={categoryRows} goHistory={() => changeTab('history')}
             selectTransaction={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
             addAccount={owner ? () => setPanel({ type: 'resource', item: { type: 'account' } }) : undefined}
             goAccounts={() => changeTab('accounts')} />
+          <BudgetOverviewCard fundId={fund.id} monthly={monthly.data} categories={categoryRows}
+            onEdit={() => setPanel({ type: 'budget' })} />
         </View>}
       </ScrollView>
     </TabPane>
@@ -638,6 +684,12 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
         <MonthControl month={month} change={setMonth} />
         {sharedStatus}
         {historyPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
+          <HistorySearchBar
+            query={searchQuery} onQueryChange={setSearchQuery}
+            amountBand={amountBand} onAmountBandChange={setAmountBand}
+            viewMode={historyViewMode} onViewModeChange={setHistoryViewMode}
+            selectedDay={selectedDay} onClearDay={() => setSelectedDay('')}
+            matchedRows={filteredHistoryRows} totalLoaded={loadedHistoryRows.length} />
           <Options label="Loại giao dịch" value={kind} onChange={value => { setKind(value); if (value === 'transfer') { setCategoryFilter(''); setCategoryIncludeChildren(false); } }} options={[
             { value: '', label: 'Tất cả' }, { value: 'expense', label: 'Chi' }, { value: 'income', label: 'Thu' }, { value: 'transfer', label: 'Chuyển' },
           ]} />
@@ -652,7 +704,12 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
               <Icon name="close-circle" size={18} color={colors.green} />
             </Pressable>
           </View>}
-          <HistoryCard title="Lịch sử" grouped rows={history.data?.pages.flatMap(page => page.items) ?? []}
+          {historyViewMode === 'calendar' && (
+            <ExpenseCalendarCard month={month} rows={loadedHistoryRows}
+              selectedDay={selectedDay} onSelectDay={setSelectedDay} />
+          )}
+          <HistoryCard title={selectedDay ? `Giao dịch ngày ${selectedDay.split('-').reverse().join('/')}` : 'Lịch sử'}
+            grouped rows={filteredHistoryRows}
             accounts={accountRows} categories={categoryRows}
             select={canRecord ? row => setPanel({ type: 'transaction', row }) : undefined}
             end={history.hasNextPage && <Action label="Tải thêm" tone="light" loading={history.isFetchingNextPage}
@@ -679,6 +736,11 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
               changeTab('history');
             }}
             reuse={canRecord && activeAccount ? template => setPanel({ type: 'entry', template }) : undefined} />
+          <ExportReportCard
+            fundName={fund.name} month={month} monthly={monthly.data} totalBalance={summary.data?.totalBalance}
+            fetchMonthRows={fetchAllMonthTransactions} accounts={accountRows} categories={categoryRows}
+            onOpenCalendar={() => { setHistoryViewMode('calendar'); changeTab('history'); }}
+            notify={notify} />
         </View>}
       </ScrollView>
     </TabPane>
@@ -691,10 +753,12 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             <Text style={styles.subtitle}>Quỹ đang xem: {fund.name}</Text></Card>
           {Platform.OS === 'android' && <UpdateCard result={update} pending={updatePending} error={updateError} check={checkUpdate} />}
           <Card><SectionTitle>Thường dùng</SectionTitle><View style={styles.quickLinks}>
-            <MotionPressable accessibilityRole="button" onPress={() => changeTab('history')} style={styles.quickLink} scaleTo={0.95}><Icon name="time-outline" size={25} /><Text style={styles.quickLabel}>Lịch sử</Text></MotionPressable>
-            <MotionPressable accessibilityRole="button" onPress={() => changeTab('accounts')} style={styles.quickLink} scaleTo={0.95}><Icon name="wallet-outline" size={25} /><Text style={styles.quickLabel}>Tài khoản</Text></MotionPressable>
-            <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={25} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => { setHistoryViewMode('list'); changeTab('history'); }} style={styles.quickLink} scaleTo={0.95}><Icon name="time-outline" size={24} /><Text style={styles.quickLabel}>Lịch sử</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => { setHistoryViewMode('calendar'); changeTab('history'); }} style={styles.quickLink} scaleTo={0.95}><Icon name="calendar-outline" size={24} /><Text style={styles.quickLabel}>Lịch chi</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => setPanel({ type: 'budget' })} style={styles.quickLink} scaleTo={0.95}><Icon name="speedometer-outline" size={24} /><Text style={styles.quickLabel}>Hạn mức</Text></MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={24} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
           </View></Card>
+          <ReminderSettingsCard notify={notify} />
           <FundSettings fund={fund} fundCount={fundCount} accounts={accountRows} categories={categoryRows}
             members={members.data ?? []} invitations={invitations.data ?? []}
             editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
@@ -739,6 +803,8 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
       }} />}
     {owner && panel?.type === 'invite' && <InviteForm fund={fund} close={close} saved={() => void invalidate()}
       share={async url => { await Share.share({ message: url }); }} />}
+    {panel?.type === 'budget' && <BudgetSheet fundId={fund.id} categories={categoryRows} close={close}
+      saved={msg => { setPanel(null); notify(msg); }} />}
     {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={msg => savedLocal(msg ?? 'Đã xóa giao dịch')} close={close}
       edit={() => setPanel({ type: 'entry', transaction: panel.row })} />}
     {owner && panel?.type === 'member' && <MemberActions root={root} row={panel.row} close={close} saved={() => saved('Đã cập nhật thành viên')} />}
