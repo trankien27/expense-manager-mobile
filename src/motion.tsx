@@ -1,9 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import {
-  AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View,
+  AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
-import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import type { GestureResponderEvent, NativeScrollEvent, NativeSyntheticEvent, PressableProps, StyleProp, ViewStyle } from 'react-native';
 import { useTheme } from './theme';
 
 export const motion = {
@@ -200,6 +200,204 @@ export function TabPane({ active, mounted, children }: { active: boolean; mounte
 const tabPaneStyles = StyleSheet.create({
   pane: { flex: 1 },
   hidden: { display: 'none' },
+});
+
+export function CatPawRefreshScrollView({
+  refreshing,
+  onRefresh,
+  contentContainerStyle,
+  children,
+}: {
+  refreshing: boolean;
+  onRefresh: () => void;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const { palette } = useTheme();
+  const reduced = useReduceMotion();
+  const scrollYRef = useRef(0);
+  const startYRef = useRef<number | null>(null);
+  const pullDistanceRef = useRef(0);
+  const [pullPhase, setPullPhase] = useState<'idle' | 'pull' | 'ready' | 'done'>('idle');
+  const [pullHeight, setPullHeight] = useState(0);
+  const [prevRefreshing, setPrevRefreshing] = useState(refreshing);
+
+  if (prevRefreshing !== refreshing) {
+    setPrevRefreshing(refreshing);
+    if (prevRefreshing && !refreshing) {
+      setPullPhase('done');
+      setPullHeight(0);
+    }
+  }
+
+  const [wave] = useState(() => new Animated.Value(0));
+  const [spark] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (pullPhase !== 'done') return undefined;
+    const timer = setTimeout(() => setPullPhase('idle'), 600);
+    return () => clearTimeout(timer);
+  }, [pullPhase]);
+
+  useEffect(() => {
+    if (!refreshing || reduced) {
+      wave.stopAnimation();
+      wave.setValue(0);
+      spark.stopAnimation();
+      spark.setValue(0);
+      return;
+    }
+    const waveLoop = Animated.loop(Animated.sequence([
+      Animated.timing(wave, { toValue: -1, duration: 240, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(wave, { toValue: 1, duration: 320, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(wave, { toValue: -0.6, duration: 260, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(wave, { toValue: 0, duration: 220, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    const sparkLoop = Animated.loop(Animated.sequence([
+      Animated.timing(spark, { toValue: 1, duration: 480, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(spark, { toValue: 0, duration: 480, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+    ]));
+    waveLoop.start();
+    sparkLoop.start();
+    return () => {
+      waveLoop.stop();
+      sparkLoop.stop();
+      wave.setValue(0);
+      spark.setValue(0);
+    };
+  }, [reduced, refreshing, spark, wave]);
+
+  const threshold = 64;
+  const displayHeight = refreshing ? 76 : pullPhase === 'done' ? 56 : pullHeight;
+  const pawVisible = refreshing || displayHeight > 4 || pullPhase === 'done';
+
+  function handleScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    scrollYRef.current = event.nativeEvent.contentOffset.y;
+  }
+
+  function handleTouchStart(event: GestureResponderEvent) {
+    if (refreshing) return;
+    if (scrollYRef.current <= 2) {
+      startYRef.current = event.nativeEvent.pageY;
+      pullDistanceRef.current = 0;
+    } else {
+      startYRef.current = null;
+    }
+  }
+
+  function handleTouchMove(event: GestureResponderEvent) {
+    if (refreshing || startYRef.current === null) return;
+    if (scrollYRef.current > 2) {
+      startYRef.current = null;
+      if (pullHeight > 0) {
+        setPullHeight(0);
+        setPullPhase('idle');
+      }
+      return;
+    }
+    const dy = event.nativeEvent.pageY - startYRef.current;
+    if (dy > 8) {
+      const damped = Math.min(86, Math.round(dy * 0.48));
+      pullDistanceRef.current = damped;
+      setPullHeight(damped);
+      setPullPhase(damped >= threshold ? 'ready' : 'pull');
+    } else if (pullHeight > 0) {
+      pullDistanceRef.current = 0;
+      setPullHeight(0);
+      setPullPhase('idle');
+    }
+  }
+
+  function handleTouchEnd() {
+    if (refreshing || startYRef.current === null) return;
+    const pulled = pullDistanceRef.current;
+    startYRef.current = null;
+    pullDistanceRef.current = 0;
+    if (pulled >= threshold) {
+      setPullHeight(76);
+      setPullPhase('idle');
+      onRefresh();
+    } else {
+      setPullHeight(0);
+      setPullPhase('idle');
+    }
+  }
+
+  const pawRotate = wave.interpolate({ inputRange: [-1, 1], outputRange: ['-12deg', '12deg'] });
+  const pawDrop = refreshing ? 0 : Math.max(-24, Math.min(0, displayHeight - 54));
+  const sparkOpacity = spark.interpolate({ inputRange: [0, 1], outputRange: [0.15, 0.9] });
+  const sparkLift = spark.interpolate({ inputRange: [0, 1], outputRange: [2, -8] });
+
+  const statusText = refreshing
+    ? 'Đang đồng bộ…'
+    : pullPhase === 'done'
+      ? 'Đã cập nhật ✓'
+      : pullPhase === 'ready'
+        ? 'Thả để làm mới'
+        : 'Kéo để làm mới';
+
+  return <View style={{ flex: 1 }}>
+    {pawVisible && (
+      <View pointerEvents="none" style={[pawStyles.container, { height: Math.max(44, displayHeight) }]}>
+        <View style={pawStyles.stage}>
+          <Animated.View style={[pawStyles.spark, pawStyles.sparkLeft, {
+            backgroundColor: palette.accent, opacity: refreshing ? sparkOpacity : 0,
+            transform: [{ translateY: sparkLift }],
+          }]} />
+          <Animated.View style={[pawStyles.arm, {
+            borderColor: palette.accent,
+            transform: [{ translateY: pawDrop }, { rotate: pawRotate }],
+          }]}>
+            <View style={[pawStyles.toe, pawStyles.t1, { backgroundColor: palette.accent }]} />
+            <View style={[pawStyles.toe, pawStyles.t2, { backgroundColor: palette.accent }]} />
+            <View style={[pawStyles.toe, pawStyles.t3, { backgroundColor: palette.accent }]} />
+            <View style={[pawStyles.toe, pawStyles.t4, { backgroundColor: palette.accent }]} />
+            <View style={[pawStyles.mainPad, { backgroundColor: palette.accent }]} />
+          </Animated.View>
+          <Animated.View style={[pawStyles.spark, pawStyles.sparkRight, {
+            backgroundColor: palette.accent, opacity: refreshing ? sparkOpacity : 0,
+            transform: [{ translateY: sparkLift }],
+          }]} />
+        </View>
+        <Text style={[pawStyles.label, { color: palette.accent }]}>{statusText}</Text>
+      </View>
+    )}
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={contentContainerStyle}
+      scrollEventThrottle={16}
+      onScroll={handleScroll}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      bounces
+    >
+      {children}
+    </ScrollView>
+  </View>;
+}
+
+const pawStyles = StyleSheet.create({
+  container: { alignItems: 'center', justifyContent: 'flex-end', overflow: 'hidden', paddingBottom: 4, gap: 3 },
+  stage: { width: 84, height: 46, alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden', position: 'relative' },
+  arm: {
+    width: 36, height: 44, backgroundColor: '#FFFFFF',
+    borderWidth: 2, borderTopWidth: 0, borderBottomLeftRadius: 19, borderBottomRightRadius: 19,
+    position: 'relative',
+  },
+  mainPad: {
+    position: 'absolute', bottom: 6, left: 9, width: 14, height: 10, borderRadius: 7, opacity: 0.9,
+  },
+  toe: { position: 'absolute', width: 5, height: 6, borderRadius: 3, opacity: 0.85 },
+  t1: { bottom: 16, left: 4, transform: [{ rotate: '-20deg' }] },
+  t2: { bottom: 20, left: 10, transform: [{ rotate: '-6deg' }] },
+  t3: { bottom: 20, right: 10, transform: [{ rotate: '6deg' }] },
+  t4: { bottom: 16, right: 4, transform: [{ rotate: '20deg' }] },
+  spark: { position: 'absolute', bottom: 8, width: 6, height: 6, borderRadius: 3 },
+  sparkLeft: { left: 10 },
+  sparkRight: { right: 10 },
+  label: { fontSize: 11, fontWeight: '700' },
 });
 
 export function LiquidBackdrop() {

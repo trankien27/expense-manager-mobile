@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Linking, Platform, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, View,
+  ActivityIndicator, AppState, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Application from 'expo-application';
@@ -13,7 +13,7 @@ import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Rec
 import { InviteForm, memberRoles, NewFundForm, RenameFundForm, ResourceForm, TransactionForm } from './src/forms';
 import type { Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
-import { FadeSlide, LaunchScreen, LiquidBackdrop, MotionPressable, TabPane, useReduceMotion } from './src/motion';
+import { CatPawRefreshScrollView, FadeSlide, LaunchScreen, LiquidBackdrop, MotionPressable, TabPane } from './src/motion';
 import { AccountsView, CategoryManager, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
 import {
   deleteTransactionLocal, discardFailedMutation, getPendingMutations, onFundSynced,
@@ -28,6 +28,7 @@ import {
 import type { AmountBand, HistoryViewMode } from './src/features';
 import { BottomTabBar, loadSavedTabBarStyle } from './src/tab-bar';
 import { loadSavedTheme, useTheme } from './src/theme';
+import { requestPinHomeWidget, syncHomeWidget } from './src/widget-bridge';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
@@ -209,7 +210,6 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
   const [panel, setPanel] = useState<ModalState | null>(null);
   const [error, setError] = useState('');
   const [refreshingFunds, setRefreshingFunds] = useState(false);
-  const [manualSyncing, setManualSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
   const fundRows = funds.data ?? [];
@@ -219,9 +219,6 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       ? savedFundId
       : (savedFundId !== null ? (fundRows[0]?.id ?? '') : '');
   const fund = fundRows.find(row => row.id === resolvedFundId) ?? null;
-  const activePending = fund ? pendingAll.filter(item => item.fundId === fund.id) : pendingAll;
-  const bgSyncing = activePending.some(item => item.status === 'syncing');
-  const queuedCount = activePending.filter(item => item.status === 'pending' || item.status === 'failed').length;
   useEffect(() => {
     let active = true;
     void loadLastFundId(profile.id).then(id => {
@@ -239,12 +236,10 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
     const timer = setTimeout(() => setSyncNotice(''), 2200);
     return () => clearTimeout(timer);
   }, [syncNotice]);
-  async function manualSync() {
-    if (manualSyncing) return;
-    setManualSyncing(true);
+  async function syncNow() {
     setError('');
     try {
-      if (activePending.some(item => item.status === 'failed')) {
+      if (pendingAll.some(item => item.status === 'failed')) {
         await retryFailedMutations();
       }
       await triggerSync();
@@ -254,8 +249,6 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       setSyncNotice('Đã đồng bộ dữ liệu mới nhất');
     } catch (cause) {
       setError(message(cause));
-    } finally {
-      setManualSyncing(false);
     }
   }
   function select(id: string, next: Tab = 'overview') {
@@ -291,7 +284,6 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
       </Text>
     )}
     <View style={styles.headerRight}>
-      <SyncButton spinning={manualSyncing || bgSyncing} count={queuedCount} onPress={() => void manualSync()} />
       {fund && tab === 'overview' && (
         <IconButton label="Lịch sử" name="time-outline" onPress={() => setTab('history')} />
       )}
@@ -324,11 +316,11 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
           panel={panel} setPanel={setPanel}
           update={update.data} updatePending={update.isFetching} updateError={update.error ? message(update.error) : ''}
           checkUpdate={() => void update.refetch()} /> :
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.fundSelectBody}
-          refreshControl={<RefreshControl refreshing={refreshingFunds} onRefresh={() => {
+        <CatPawRefreshScrollView contentContainerStyle={styles.fundSelectBody}
+          refreshing={refreshingFunds} onRefresh={() => {
             setRefreshingFunds(true);
             void funds.refetch().finally(() => setRefreshingFunds(false));
-          }} tintColor={colors.ink} />}>
+          }}>
           <FadeSlide offset={10}>
             <View style={styles.fundSelectIntro}>
               <Text accessibilityRole="header" style={styles.pageTitle}>Chọn quỹ để vào</Text>
@@ -369,7 +361,7 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
               <Action label="Nhập liên kết mời" icon="link-outline" tone="light" onPress={() => setPanel({ type: 'accept' })} />
             </View>
           </FadeSlide>
-        </ScrollView>}
+        </CatPawRefreshScrollView>}
       {fund && fundMenuOpen && <View style={styles.fundDropdownBackdrop}>
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng chọn quỹ" style={StyleSheet.absoluteFill} onPress={() => setFundMenuOpen(false)} />
         <FadeSlide offset={-8} duration={140} style={[styles.fundDropdown, surface, tab !== 'overview' && styles.fundDropdownRight]}>
@@ -452,7 +444,7 @@ function Workspace({ profile, onLogout }: { profile: Profile; onLogout: () => Pr
         <Text style={styles.subtitle}>
           Hiện còn {pendingAll.length} giao dịch lưu trên máy chưa đẩy lên hệ thống. Nếu đăng xuất ngay, các giao dịch này sẽ bị xóa khỏi thiết bị.
         </Text>
-        <Action label="Đồng bộ ngay" icon="refresh-outline" onPress={() => { setPanel(null); void manualSync(); }} />
+        <Action label="Đồng bộ ngay" icon="refresh-outline" onPress={() => { setPanel(null); void syncNow(); }} />
         <Action label="Vẫn đăng xuất" tone="danger" icon="log-out-outline" onPress={() => {
           setPanel(null);
           void onLogout().catch(cause => setError(message(cause)));
@@ -468,6 +460,7 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
   fund: Fund; fundCount: number; profile: Profile; tab: Tab; changeTab: (next: Tab) => void; panel: ModalState | null; setPanel: (next: ModalState | null) => void;
   update?: UpdateCheck; updatePending: boolean; updateError: string; checkUpdate: () => void;
 }) {
+  const { palette } = useTheme();
   const client = useQueryClient();
   const root = `/funds/${fund.id}`;
   const [month, setMonth] = useState(today().slice(0, 7));
@@ -566,6 +559,16 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
   const accountRows = accounts.data ?? [];
   const categoryRows = categories.data ?? [];
   const activeAccount = accountRows.some(row => !row.archivedAt);
+  useEffect(() => {
+    syncHomeWidget({
+      fundName: fund.name,
+      month,
+      summary: summary.data,
+      monthly: monthly.data,
+      categories: categoryRows,
+      palette,
+    });
+  }, [categoryRows, fund.name, month, monthly.data, palette, summary.data]);
   const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
   const fundPending = pendingAll.filter(item => item.fundId === fund.id);
   const syncingCount = fundPending.filter(item => item.status === 'syncing').length;
@@ -625,7 +628,6 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
     {error && <Action tone="light" label="Tải lại dữ liệu" onPress={() => void refresh()} />}
   </>;
 
-  const pullRefresh = <RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />;
   const loadedHistoryRows = history.data?.pages.flatMap(page => page.items) ?? [];
   const filteredHistoryRows = filterTransactions(loadedHistoryRows, {
     query: searchQuery, amountBand, selectedDay, accounts: accountRows, categories: categoryRows,
@@ -652,7 +654,7 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
 
   return <>
     <TabPane active={tab === 'overview'} mounted={tab === 'overview' || visited.overview}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+      <CatPawRefreshScrollView contentContainerStyle={styles.content} refreshing={refreshing} onRefresh={() => void refresh()}>
         {sharedStatus}
         {overviewPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
           <DailyReminderBanner
@@ -666,10 +668,10 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
           <BudgetOverviewCard fundId={fund.id} monthly={monthly.data} categories={categoryRows}
             onEdit={() => setPanel({ type: 'budget' })} />
         </View>}
-      </ScrollView>
+      </CatPawRefreshScrollView>
     </TabPane>
     <TabPane active={tab === 'accounts'} mounted={tab === 'accounts' || visited.accounts}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+      <CatPawRefreshScrollView contentContainerStyle={styles.content} refreshing={refreshing} onRefresh={() => void refresh()}>
         {sharedStatus}
         {accountsPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
           <AccountsView summary={summary.data} fund={fund}
@@ -677,10 +679,10 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             editAccount={owner ? row => setPanel({ type: 'resource', item: { type: 'account', row } }) : undefined}
             accounts={accountRows} />
         </View>}
-      </ScrollView>
+      </CatPawRefreshScrollView>
     </TabPane>
     <TabPane active={tab === 'history'} mounted={tab === 'history' || visited.history}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+      <CatPawRefreshScrollView contentContainerStyle={styles.content} refreshing={refreshing} onRefresh={() => void refresh()}>
         <MonthControl month={month} change={setMonth} />
         {sharedStatus}
         {historyPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
@@ -715,10 +717,10 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             end={history.hasNextPage && <Action label="Tải thêm" tone="light" loading={history.isFetchingNextPage}
               onPress={() => void history.fetchNextPage()} />} />
         </View>}
-      </ScrollView>
+      </CatPawRefreshScrollView>
     </TabPane>
     <TabPane active={tab === 'report'} mounted={tab === 'report' || visited.report}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+      <CatPawRefreshScrollView contentContainerStyle={styles.content} refreshing={refreshing} onRefresh={() => void refresh()}>
         {sharedStatus}
         {reportPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
           <Report monthly={monthly.data} summary={summary.data} categories={categoryRows} recurring={recurring.data ?? []}
@@ -742,10 +744,10 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             onOpenCalendar={() => { setHistoryViewMode('calendar'); changeTab('history'); }}
             notify={notify} />
         </View>}
-      </ScrollView>
+      </CatPawRefreshScrollView>
     </TabPane>
     <TabPane active={tab === 'settings'} mounted={tab === 'settings' || visited.settings}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content} refreshControl={pullRefresh}>
+      <CatPawRefreshScrollView contentContainerStyle={styles.content} refreshing={refreshing} onRefresh={() => void refresh()}>
         {sharedStatus}
         {settingsPending ? <Loading label="Đang tải dữ liệu…" /> : <View style={styles.tabStage}>
           <Card><View style={styles.profileRow}><View style={styles.avatar}><Text style={styles.avatarText}>{profile.displayName.trim().charAt(0).toUpperCase()}</Text></View>
@@ -759,6 +761,25 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             <MotionPressable accessibilityRole="button" onPress={() => changeTab('report')} style={styles.quickLink} scaleTo={0.95}><Icon name="pie-chart-outline" size={24} /><Text style={styles.quickLabel}>Báo cáo</Text></MotionPressable>
           </View></Card>
           <ReminderSettingsCard notify={notify} />
+          {Platform.OS === 'android' && <Card>
+            <View style={styles.updateTitle}>
+              <View style={[styles.updateIcon, { backgroundColor: palette.light }]}>
+                <Icon name="albums-outline" size={20} color={palette.accent} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <SectionTitle>Widget màn hình chính</SectionTitle>
+                <Text style={styles.subtitle}>Xem tổng tiền đang có, đã tiêu tháng này và biểu đồ danh mục ngay ngoài màn hình.</Text>
+              </View>
+            </View>
+            <Action label="Ghim Widget ra màn hình chính" icon="add-circle-outline" tone="light" onPress={() => {
+              syncHomeWidget({ fundName: fund.name, month, summary: summary.data, monthly: monthly.data, categories: categoryRows, palette });
+              void requestPinHomeWidget().then(result => {
+                if (result === 'unsupported') {
+                  notify('Giữ màn hình chính → Widget → chọn "Chi tiêu · Tổng quan"');
+                }
+              });
+            }} />
+          </Card>}
           <FundSettings fund={fund} fundCount={fundCount} accounts={accountRows} categories={categoryRows}
             members={members.data ?? []} invitations={invitations.data ?? []}
             editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
@@ -767,7 +788,7 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
             invite={() => setPanel({ type: 'invite' })} manageMember={row => setPanel({ type: 'member', row })}
             revokeInvitation={row => setPanel({ type: 'revokeInvite', row })} />
         </View>}
-      </ScrollView>
+      </CatPawRefreshScrollView>
     </TabPane>
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
       previous={panel.transaction} template={panel.template} close={close}
@@ -812,36 +833,6 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
       action={() => api(`${root}/invitations/${panel.row.id}`, 'DELETE')} close={close} saved={() => saved('Đã thu hồi lời mời')} />}
     <Toast message={toast} />
   </>;
-}
-
-function SyncButton({ spinning, count, onPress }: { spinning: boolean; count: number; onPress: () => void }) {
-  const { palette, pillSurface } = useTheme();
-  const reduced = useReduceMotion();
-  const [spin] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (!spinning || reduced) {
-      spin.stopAnimation();
-      spin.setValue(0);
-      return;
-    }
-    const loop = Animated.loop(Animated.timing(spin, {
-      toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true,
-    }));
-    loop.start();
-    return () => { loop.stop(); spin.setValue(0); };
-  }, [reduced, spin, spinning]);
-
-  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  return <MotionPressable accessibilityRole="button" accessibilityLabel="Đồng bộ dữ liệu"
-    onPress={onPress} scaleTo={0.92} style={[styles.syncIconBtn, pillSurface]}>
-    <Animated.View style={{ transform: [{ rotate }] }}>
-      <Icon name="refresh-outline" size={20} color={palette.accent} />
-    </Animated.View>
-    {count > 0 && <View style={[styles.syncCountBadge, { backgroundColor: palette.accent }]}>
-      <Text style={styles.syncCountText}>{count > 9 ? '9+' : count}</Text>
-    </View>}
-  </MotionPressable>;
 }
 
 function Loading({ label }: { label: string }) {
@@ -1056,8 +1047,4 @@ const styles = StyleSheet.create({
   fundEditBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.light, alignItems: 'center', justifyContent: 'center' },
   fundEditBtnPrimary: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
   fundSelectActions: { gap: 10, paddingTop: 4 },
-  syncIconBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...glassPillSurface },
-  syncCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4,
-    backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.white },
-  syncCountText: { color: colors.white, fontSize: 10, fontWeight: '700' },
 });

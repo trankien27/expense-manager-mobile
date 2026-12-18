@@ -1,23 +1,113 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { api, login } from './api';
 import { CategoryIcon } from './category-icons';
 import { accountLabel, categoryFullName, dayHeading, formatMoney, kindLabel, message, monthLabel, roleLabel, shortDate, shiftMonth, today } from './domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction } from './domain';
 import { radius, space } from './design';
-import { AnimatedBar, AnimatedProgress, FadeSlide, MotionPressable } from './motion';
+import { AnimatedBar, AnimatedProgress, FadeSlide, LiquidBackdrop, MotionPressable, useReduceMotion } from './motion';
 import { Action, Card, colors, Empty, ErrorNote, Field, glassDarkSurface, glassPillSurface, glassSurface, Icon, IconButton, SectionTitle } from './ui';
 import { setTabBarStyleId, TabBarPreview, tabBarStyles, useTabBarStyle } from './tab-bar';
 import { setThemeId, themeOrder, themes, useTheme } from './theme';
 
+const LOGIN_CAT_ASSETS = {
+  idle: require('../assets/login-cat/idle.jpg'),
+  lookLeft: require('../assets/login-cat/look-left.jpg'),
+  lookDown: require('../assets/login-cat/look-down.jpg'),
+  lookRight: require('../assets/login-cat/look-right.jpg'),
+} as const;
+
+const LOGIN_CAT_PAW_LEFT = require('../assets/login-cat/paw-left.png');
+const LOGIN_CAT_PAW_RIGHT = require('../assets/login-cat/paw-right.png');
+
+type LoginCatPose = keyof typeof LOGIN_CAT_ASSETS;
+const LOGIN_CAT_POSES: LoginCatPose[] = ['idle', 'lookLeft', 'lookDown', 'lookRight'];
+
+function InteractiveLoginCat({ gazeRatio, tracking, coverEyes }: {
+  gazeRatio: number; tracking: boolean; coverEyes: boolean;
+}) {
+  const { palette } = useTheme();
+  const reduced = useReduceMotion();
+  const [tiltAnim] = useState(() => new Animated.Value(0));
+  const [pawAnim] = useState(() => new Animated.Value(0));
+
+  const pose: LoginCatPose = !tracking || coverEyes
+    ? 'idle'
+    : gazeRatio < 0.34
+      ? 'lookLeft'
+      : gazeRatio < 0.68
+        ? 'lookDown'
+        : 'lookRight';
+
+  useEffect(() => {
+    const targetTilt = tracking && !coverEyes ? (gazeRatio - 0.5) * 2 : 0;
+    const targetPaw = coverEyes ? 1 : 0;
+    if (reduced) {
+      tiltAnim.setValue(targetTilt);
+      pawAnim.setValue(targetPaw);
+      return;
+    }
+    Animated.parallel([
+      Animated.spring(tiltAnim, { toValue: targetTilt, tension: 180, friction: 20, useNativeDriver: true }),
+      Animated.spring(pawAnim, { toValue: targetPaw, tension: 195, friction: 19, useNativeDriver: true }),
+    ]).start();
+  }, [coverEyes, gazeRatio, pawAnim, reduced, tiltAnim, tracking]);
+
+  const rotate = tiltAnim.interpolate({ inputRange: [-1, 1], outputRange: ['-3deg', '3deg'] });
+  const translateX = tiltAnim.interpolate({ inputRange: [-1, 1], outputRange: [-3, 3] });
+  const leftPawY = pawAnim.interpolate({ inputRange: [0, 1], outputRange: [108, 0] });
+  const leftPawX = pawAnim.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] });
+  const leftPawRot = pawAnim.interpolate({ inputRange: [0, 1], outputRange: ['-14deg', '11deg'] });
+  const rightPawY = pawAnim.interpolate({ inputRange: [0, 1], outputRange: [108, 0] });
+  const rightPawX = pawAnim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
+  const rightPawRot = pawAnim.interpolate({ inputRange: [0, 1], outputRange: ['14deg', '-11deg'] });
+  const pawOpacity = pawAnim.interpolate({ inputRange: [0, 0.08, 1], outputRange: [0, 1, 1] });
+
+  return <View style={[styles.catCircle, { borderColor: palette.accent }]}
+    accessible accessibilityLabel="Mèo linh vật đăng nhập">
+    <Animated.View style={[styles.catSpriteWrap, { transform: [{ translateX }, { rotate }] }]}>
+      {LOGIN_CAT_POSES.map(key => (
+        <Image
+          key={key}
+          source={LOGIN_CAT_ASSETS[key]}
+          resizeMode="cover"
+          style={[styles.catSprite, { opacity: pose === key ? 1 : 0 }]}
+        />
+      ))}
+    </Animated.View>
+    <Animated.Image
+      pointerEvents="none"
+      source={LOGIN_CAT_PAW_LEFT}
+      resizeMode="contain"
+      style={[styles.catPawImg, styles.catPawImgLeft, {
+        opacity: pawOpacity,
+        transform: [{ translateX: leftPawX }, { translateY: leftPawY }, { rotate: leftPawRot }],
+      }]}
+    />
+    <Animated.Image
+      pointerEvents="none"
+      source={LOGIN_CAT_PAW_RIGHT}
+      resizeMode="contain"
+      style={[styles.catPawImg, styles.catPawImgRight, {
+        opacity: pawOpacity,
+        transform: [{ translateX: rightPawX }, { translateY: rightPawY }, { rotate: rightPawRot }],
+      }]}
+    />
+  </View>;
+}
+
 export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void }) {
+  const { palette } = useTheme();
   const [register, setRegister] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState<'none' | 'displayName' | 'username' | 'password'>('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
   async function submit() {
     setBusy(true);
     setError('');
@@ -31,28 +121,89 @@ export function SessionScreen({ onLogin }: { onLogin: (profile: Profile) => void
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
-  return <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.session}>
-      <View style={styles.masthead}>
-        <Image source={require('../assets/icon.png')} style={styles.logo} accessibilityLabel="Biểu tượng Chi tiêu gia đình" />
-        <Text style={styles.brandTitle} accessibilityRole="header">Chi tiêu gia đình</Text>
-        <Text style={styles.brandSub}>Ghi thu chi và theo dõi quỹ chung.</Text>
-      </View>
-      <Card>
-        <SectionTitle>{register ? 'Tạo tài khoản' : 'Đăng nhập'}</SectionTitle>
-        {register && <Field label="Tên hiển thị" value={displayName} onChangeText={setDisplayName} maxLength={100} />}
-        <Field label="Tên đăng nhập" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false}
-          autoComplete="username" maxLength={50} />
-        <Field label="Mật khẩu" value={password} onChangeText={setPassword} secureTextEntry maxLength={128}
-          autoComplete={register ? 'new-password' : 'current-password'} onSubmitEditing={() => { if (!busy && username && password) void submit(); }} />
-        <ErrorNote error={error} />
-        <Action label={register ? 'Tạo tài khoản' : 'Đăng nhập'} loading={busy} icon="arrow-forward"
-          disabled={!username || !password || (register && !displayName.trim())} onPress={() => void submit()} />
-        <Action label={register ? 'Quay lại đăng nhập' : 'Tạo tài khoản mới'} tone="light"
-          disabled={busy} onPress={() => { setRegister(!register); setError(''); }} />
-      </Card>
-    </ScrollView>
-  </KeyboardAvoidingView>;
+
+  const coverEyes = focusedField === 'password' && !showPassword;
+  const tracking = focusedField === 'username' || focusedField === 'displayName' || (focusedField === 'password' && showPassword);
+  const activeText = focusedField === 'displayName' ? displayName : focusedField === 'password' ? password : username;
+  const gazeRatio = Math.min(1, activeText.length / 18);
+
+  return <View style={[styles.sessionRoot, { backgroundColor: palette.paper }]}>
+    <LiquidBackdrop />
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.session}>
+        <FadeSlide offset={14}>
+          <Card>
+            <View style={styles.loginAvatarArea}>
+              <InteractiveLoginCat gazeRatio={gazeRatio} tracking={tracking} coverEyes={coverEyes} />
+              <Text style={[styles.loginBrandTitle, { color: palette.ink }]} accessibilityRole="header">Chi tiêu gia đình</Text>
+              <Text style={[styles.loginBrandSub, { color: palette.muted }]}>
+                {coverEyes ? 'Suỵt! Mèo đang che mắt rồi' : focusedField === 'password' && showPassword ? 'Mèo thấy mật khẩu rồi nha!' : 'Ghi thu chi và theo dõi quỹ chung'}
+              </Text>
+            </View>
+
+            <View style={[styles.authTabs, { backgroundColor: palette.light }]}>
+              <MotionPressable accessibilityRole="tab" accessibilityState={{ selected: !register }}
+                disabled={busy} onPress={() => { setRegister(false); setError(''); }} scaleTo={0.97}
+                style={[styles.authTab, !register && { backgroundColor: palette.accent }]}>
+                <Text style={[styles.authTabText, { color: !register ? colors.white : palette.muted }]}>Đăng nhập</Text>
+              </MotionPressable>
+              <MotionPressable accessibilityRole="tab" accessibilityState={{ selected: register }}
+                disabled={busy} onPress={() => { setRegister(true); setError(''); }} scaleTo={0.97}
+                style={[styles.authTab, register && { backgroundColor: palette.accent }]}>
+                <Text style={[styles.authTabText, { color: register ? colors.white : palette.muted }]}>Đăng ký</Text>
+              </MotionPressable>
+            </View>
+
+            {register && (
+              <Field label="Tên hiển thị" value={displayName} onChangeText={setDisplayName} maxLength={100}
+                placeholder="Ví dụ Nguyễn Văn A"
+                onFocus={() => setFocusedField('displayName')}
+                onBlur={() => setFocusedField(current => current === 'displayName' ? 'none' : current)} />
+            )}
+            <Field label="Tên đăng nhập" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false}
+              autoComplete="username" maxLength={50} placeholder="Nhập tên đăng nhập"
+              onFocus={() => setFocusedField('username')}
+              onBlur={() => setFocusedField(current => current === 'username' ? 'none' : current)} />
+            <View style={styles.passwordFieldWrap}>
+              <Text style={[styles.passwordLabel, { color: palette.ink }]}>Mật khẩu</Text>
+              <View style={[
+                styles.passwordInputRow,
+                { borderColor: focusedField === 'password' ? palette.accent : palette.border },
+                focusedField === 'password' && { borderWidth: 2 },
+              ]}>
+                <TextInput
+                  accessibilityLabel="Mật khẩu"
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  maxLength={128}
+                  placeholder="Nhập mật khẩu"
+                  placeholderTextColor={palette.muted}
+                  autoComplete={register ? 'new-password' : 'current-password'}
+                  onFocus={() => setFocusedField('password')}
+                  onBlur={() => setFocusedField(current => current === 'password' ? 'none' : current)}
+                  onSubmitEditing={() => { if (!busy && username && password) void submit(); }}
+                  style={[styles.passwordInput, { color: palette.ink }]}
+                />
+                <MotionPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  onPress={() => setShowPassword(value => !value)}
+                  scaleTo={0.9}
+                  style={styles.passwordEyeBtn}
+                >
+                  <Icon name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={palette.muted} />
+                </MotionPressable>
+              </View>
+            </View>
+            <ErrorNote error={error} />
+            <Action label={register ? 'Tạo tài khoản' : 'Đăng nhập'} loading={busy} icon="arrow-forward"
+              disabled={!username || !password || (register && !displayName.trim())} onPress={() => void submit()} />
+          </Card>
+        </FadeSlide>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </View>;
 }
 
 export function MonthControl({ month, change }: { month: string; change: (month: string) => void }) {
@@ -68,7 +219,7 @@ export function Overview({ summary, monthly, recent, accounts, categories, goHis
   goHistory: () => void; goAccounts: () => void; addAccount?: () => void; selectTransaction?: (row: Transaction) => void;
 }) {
   const { palette, surface, darkSurface } = useTheme();
-  const [hideBalance, setHideBalance] = useState(false);
+  const [hideBalance, setHideBalance] = useState(true);
   const activeWallets = summary?.accounts.filter(row => !row.archivedAt).slice(0, 2) ?? [];
   return <>
     {summary && <FadeSlide offset={10}><View style={[styles.heroDark, darkSurface]}>
@@ -760,11 +911,25 @@ function SettingRow({ title, detail, leading, indented, onPress }: {
 }
 
 export const styles = StyleSheet.create({
-  session: { width: '100%', maxWidth: 520, alignSelf: 'center', padding: 16, paddingTop: 32, gap: 16 },
-  masthead: { borderRadius: 28, padding: 24, gap: 12, alignItems: 'flex-start', ...glassDarkSurface },
-  logo: { width: 56, height: 56, borderRadius: 16 },
-  brandTitle: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: colors.white, letterSpacing: -1.2 },
-  brandSub: { fontSize: 14, color: 'rgba(255,255,255,0.72)' },
+  sessionRoot: { flex: 1 },
+  session: { flexGrow: 1, justifyContent: 'center', width: '100%', maxWidth: 440, alignSelf: 'center', padding: 18, paddingTop: 28, gap: 14 },
+  loginAvatarArea: { alignItems: 'center', gap: 6, paddingTop: 4, paddingBottom: 4 },
+  loginBrandTitle: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5, marginTop: 4 },
+  loginBrandSub: { fontSize: 12.5, textAlign: 'center' },
+  catCircle: { width: 158, height: 158, borderRadius: 79, borderWidth: 2.5, backgroundColor: '#E6F2FE', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', position: 'relative' },
+  catSpriteWrap: { width: 214, height: 214, marginTop: 62, position: 'relative' },
+  catSprite: { position: 'absolute', top: 0, left: 0, width: 214, height: 214 },
+  catPawImg: { position: 'absolute', top: 58, width: 60, height: 86, zIndex: 6 },
+  catPawImgLeft: { left: 18 },
+  catPawImgRight: { right: 18 },
+  authTabs: { flexDirection: 'row', padding: 4, borderRadius: radius.pill, gap: 4 },
+  authTab: { flex: 1, minHeight: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  authTabText: { fontSize: 13.5, fontWeight: '700' },
+  passwordFieldWrap: { gap: space.xs },
+  passwordLabel: { fontWeight: '600', fontSize: 14 },
+  passwordInputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 16, minHeight: 48, backgroundColor: '#FFFFFF', paddingLeft: space.md, paddingRight: 6 },
+  passwordInput: { flex: 1, fontSize: 15, lineHeight: 22, paddingVertical: space.xs },
+  passwordEyeBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   month: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   monthLabel: { fontSize: 15, fontWeight: '700', color: colors.ink },
   heroDark: { padding: 20, borderRadius: 28, gap: 12, ...glassDarkSurface },
