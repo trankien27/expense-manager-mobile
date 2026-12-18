@@ -28,7 +28,7 @@ import {
 import type { AmountBand, HistoryViewMode } from './src/features';
 import { BottomTabBar, loadSavedTabBarStyle } from './src/tab-bar';
 import { loadSavedTheme, useTheme } from './src/theme';
-import { requestPinHomeWidget, syncHomeWidget } from './src/widget-bridge';
+import { openWidgetPermissionSettings, requestPinHomeWidget, syncHomeWidget } from './src/widget-bridge';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
@@ -771,13 +771,18 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
                 <Text style={styles.subtitle}>Xem tổng tiền đang có, đã tiêu tháng này và biểu đồ danh mục ngay ngoài màn hình.</Text>
               </View>
             </View>
-            <Action label="Ghim Widget ra màn hình chính" icon="add-circle-outline" tone="light" onPress={() => {
+            <Action label="Ghim Widget ra màn hình chính" icon="add-circle-outline" tone="primary" onPress={() => {
               syncHomeWidget({ fundName: fund.name, month, summary: summary.data, monthly: monthly.data, categories: categoryRows, palette });
               void requestPinHomeWidget().then(result => {
-                if (result === 'unsupported') {
-                  notify('Giữ màn hình chính → Widget → chọn "Chi tiêu · Tổng quan"');
+                if (result === 'pinned') {
+                  notify('Đã gửi yêu cầu ghim! Nếu máy Xiaomi chưa hiện hộp thoại, bấm "Cấp quyền ghim" bên dưới hoặc giữ màn hình chính → Tiện ích.');
+                } else {
+                  notify('Giữ màn hình chính → Tiện ích (Widget) → chọn "Chi tiêu · Tổng quan"');
                 }
               });
+            }} />
+            <Action label="Cấp quyền ghim (Xiaomi / Android)" icon="shield-checkmark-outline" tone="light" onPress={() => {
+              void openWidgetPermissionSettings();
             }} />
           </Card>}
           <FundSettings fund={fund} fundCount={fundCount} accounts={accountRows} categories={categoryRows}

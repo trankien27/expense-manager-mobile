@@ -65,7 +65,7 @@
       <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Tổng tiền đang có"
+        android:text="Số dư khả dụng"
         android:textColor="#677E96"
         android:textSize="10sp" />
 
@@ -151,7 +151,8 @@
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingVertical="1dp">
+          android:paddingTop="1dp"
+          android:paddingBottom="1dp">
           <ImageView android:id="@+id/legend_dot_1" android:layout_width="7dp" android:layout_height="7dp" android:contentDescription="" android:src="@drawable/widget_dot" />
           <TextView android:id="@+id/legend_name_1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textColor="#1B2A3D" android:textSize="10sp" />
           <TextView android:id="@+id/legend_pct_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:textColor="#677E96" android:textSize="10sp" android:textStyle="bold" />
@@ -163,7 +164,8 @@
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingVertical="1dp">
+          android:paddingTop="1dp"
+          android:paddingBottom="1dp">
           <ImageView android:id="@+id/legend_dot_2" android:layout_width="7dp" android:layout_height="7dp" android:contentDescription="" android:src="@drawable/widget_dot" />
           <TextView android:id="@+id/legend_name_2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textColor="#1B2A3D" android:textSize="10sp" />
           <TextView android:id="@+id/legend_pct_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:textColor="#677E96" android:textSize="10sp" android:textStyle="bold" />
@@ -175,7 +177,8 @@
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingVertical="1dp">
+          android:paddingTop="1dp"
+          android:paddingBottom="1dp">
           <ImageView android:id="@+id/legend_dot_3" android:layout_width="7dp" android:layout_height="7dp" android:contentDescription="" android:src="@drawable/widget_dot" />
           <TextView android:id="@+id/legend_name_3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textColor="#1B2A3D" android:textSize="10sp" />
           <TextView android:id="@+id/legend_pct_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:textColor="#677E96" android:textSize="10sp" android:textStyle="bold" />
@@ -187,7 +190,8 @@
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
           android:orientation="horizontal"
-          android:paddingVertical="1dp">
+          android:paddingTop="1dp"
+          android:paddingBottom="1dp">
           <ImageView android:id="@+id/legend_dot_4" android:layout_width="7dp" android:layout_height="7dp" android:contentDescription="" android:src="@drawable/widget_dot" />
           <TextView android:id="@+id/legend_name_4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textColor="#1B2A3D" android:textSize="10sp" />
           <TextView android:id="@+id/legend_pct_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:textColor="#677E96" android:textSize="10sp" android:textStyle="bold" />

@@ -6,6 +6,7 @@ import type { ThemePalette } from './theme';
 type NativeWidgetBridge = {
   updateWidgetData?: (payloadJson: string) => void;
   requestPinWidget?: () => Promise<boolean>;
+  openWidgetPermissionSettings?: () => Promise<boolean>;
 };
 
 function getNativeBridge(): NativeWidgetBridge | null {
@@ -116,5 +117,15 @@ export async function requestPinHomeWidget(): Promise<'pinned' | 'unsupported'> 
     return ok ? 'pinned' : 'unsupported';
   } catch {
     return 'unsupported';
+  }
+}
+
+export async function openWidgetPermissionSettings(): Promise<boolean> {
+  const bridge = getNativeBridge();
+  if (!bridge?.openWidgetPermissionSettings) return false;
+  try {
+    return await bridge.openWidgetPermissionSettings();
+  } catch {
+    return false;
   }
 }

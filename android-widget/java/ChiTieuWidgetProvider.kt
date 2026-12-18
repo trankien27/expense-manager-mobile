@@ -56,7 +56,7 @@ class ChiTieuWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    private fun renderWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+    fun buildRemoteViews(context: Context, widgetId: Int): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.widget_chi_tieu)
 
       // Tap anywhere on widget to launch the app.
@@ -82,8 +82,7 @@ class ChiTieuWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_updated, "Mở app để cập nhật")
         views.setImageViewBitmap(R.id.widget_donut, renderDonutBitmap(emptyList(), Color.parseColor("#4C9AF0"), Color.parseColor("#1B2A3D")))
         hideAllLegendRows(views)
-        manager.updateAppWidget(widgetId, views)
-        return
+        return views
       }
 
       try {
@@ -139,7 +138,11 @@ class ChiTieuWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_updated, "Chạm để mở app")
       }
 
-      manager.updateAppWidget(widgetId, views)
+      return views
+    }
+
+    private fun renderWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
+      manager.updateAppWidget(widgetId, buildRemoteViews(context, widgetId))
     }
 
     private fun hideAllLegendRows(views: RemoteViews) {
