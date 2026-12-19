@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator, AppState, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
@@ -11,7 +11,7 @@ import { api, ApiError, cached, clearSession, enrollRefreshToken, logout, prepar
 import { formatMoney, message, roleLabel, shiftMonth, today } from './src/domain';
 import type { Account, Category, Fund, Invitation, Member, Monthly, Profile, Recurring, Summary, Transaction, TransactionPage } from './src/domain';
 import { InviteForm, memberRoles, NewFundForm, RenameFundForm, ResourceForm, TransactionForm } from './src/forms';
-import type { Resource } from './src/forms';
+import type { ReceiptPrefill, Resource } from './src/forms';
 import { withPendingOverlay } from './src/local-data';
 import { CatPawRefreshScrollView, FadeSlide, LaunchScreen, LiquidBackdrop, MotionPressable, TabPane } from './src/motion';
 import { AccountsView, CategoryManager, FundSettings, HistoryCard, MonthControl, Overview, Report, SessionScreen } from './src/screens';
@@ -29,6 +29,15 @@ import type { AmountBand, HistoryViewMode } from './src/features';
 import { BottomTabBar, loadSavedTabBarStyle } from './src/tab-bar';
 import { loadSavedTheme, useTheme } from './src/theme';
 import { openWidgetPermissionSettings, requestPinHomeWidget, syncHomeWidget } from './src/widget-bridge';
+import { ReceiptTemplateManagerSheet } from './src/receipt-config';
+import {
+  consumePendingWidgetAction,
+  isReceiptOcrSupported,
+  loadReceiptTemplates,
+  pickReceiptImage,
+  scanReceiptImage,
+  subscribeWidgetAction,
+} from './src/receipt-ocr';
 import { checkForUpdates } from './src/updates';
 import type { UpdateCheck } from './src/updates';
 import { downloadAndInstall, getInstallState, openInstaller, openInstallPermissionSettings, subscribeInstall } from './src/update-installer';
@@ -39,7 +48,8 @@ type ModalState =
   | { type: 'manageFunds' } | { type: 'createFund'; returnTo?: 'manageFunds' } | { type: 'renameFund'; fund: Fund; returnTo?: 'manageFunds' }
   | { type: 'accept'; returnTo?: 'manageFunds' } | { type: 'invite' }
   | { type: 'confirmLogout' }
-  | { type: 'entry'; transaction?: Transaction; template?: Recurring }
+  | { type: 'entry'; transaction?: Transaction; template?: Recurring; prefill?: ReceiptPrefill }
+  | { type: 'receiptTemplates' }
   | { type: 'categories' }
   | { type: 'resource'; item: Resource; returnTo?: 'categories' }
   | { type: 'transaction'; row: Transaction }
@@ -569,6 +579,70 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
       palette,
     });
   }, [categoryRows, fund.name, month, monthly.data, palette, summary.data]);
+
+  const scanningReceiptRef = useRef(false);
+  const runReceiptScanRef = useRef<() => Promise<void>>(async () => {});
+  runReceiptScanRef.current = async () => {
+    if (!canRecord || !activeAccount) {
+      notify('Quỹ hiện tại chưa có nguồn tiền hoạt động để ghi giao dịch.');
+      return;
+    }
+    if (!isReceiptOcrSupported()) {
+      notify('Tính năng quét biên lai offline hỗ trợ trên app Android.');
+      return;
+    }
+    if (scanningReceiptRef.current) return;
+    scanningReceiptRef.current = true;
+    try {
+      const picked = await pickReceiptImage();
+      if (!picked) return;
+      const { templates, activeId } = await loadReceiptTemplates();
+      const activeTemplate = templates.find(t => t.id === activeId) ?? templates[0] ?? null;
+      const res = await scanReceiptImage(picked.uri, activeTemplate);
+      const sourceLabel = res.usedTemplate && res.templateName
+        ? `Đã quét theo mẫu ${res.templateName}`
+        : 'Đã tự động quét biên lai';
+      setPanel({
+        type: 'entry',
+        prefill: {
+          amount: res.amount,
+          note: res.note,
+          kind: 'expense',
+          sourceLabel,
+        },
+      });
+      if (!res.amount && !res.note) {
+        notify('Chưa đọc rõ số tiền — vào Khác → Quét biên lai để khoanh vùng chuẩn hơn.');
+      }
+    } catch (cause) {
+      notify(message(cause));
+    } finally {
+      scanningReceiptRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const checkPending = () => {
+      void consumePendingWidgetAction().then(action => {
+        if (action === 'scan_receipt') void runReceiptScanRef.current();
+      });
+    };
+    checkPending();
+    const unsubEvent = subscribeWidgetAction(action => {
+      if (action === 'scan_receipt') {
+        void consumePendingWidgetAction();
+        void runReceiptScanRef.current();
+      }
+    });
+    const appSub = AppState.addEventListener('change', state => {
+      if (state === 'active') checkPending();
+    });
+    return () => {
+      unsubEvent();
+      appSub.remove();
+    };
+  }, []);
   const pendingAll = useSyncExternalStore(subscribePending, getPendingMutations, getPendingMutations);
   const fundPending = pendingAll.filter(item => item.fundId === fund.id);
   const syncingCount = fundPending.filter(item => item.status === 'syncing').length;
@@ -785,6 +859,23 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
               void openWidgetPermissionSettings();
             }} />
           </Card>}
+          {Platform.OS === 'android' && canRecord && <Card>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={[styles.updateIcon, { backgroundColor: palette.light }]}>
+                <Icon name="scan-outline" size={20} color={palette.accent} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <SectionTitle>Quét biên lai chuyển khoản</SectionTitle>
+                <Text style={styles.subtitle}>Khoanh sẵn vùng Số tiền & Nội dung 1 lần. Từ lần sau bấm trên Widget sẽ tự điền thẳng vào màn Ghi tiền.</Text>
+              </View>
+            </View>
+            <Action label="Quét ảnh biên lai ngay" icon="camera-outline" tone="primary" onPress={() => {
+              void runReceiptScanRef.current();
+            }} />
+            <Action label="Cấu hình khung khoanh vùng" icon="crop-outline" tone="light" onPress={() => {
+              setPanel({ type: 'receiptTemplates' });
+            }} />
+          </Card>}
           <FundSettings fund={fund} fundCount={fundCount} accounts={accountRows} categories={categoryRows}
             members={members.data ?? []} invitations={invitations.data ?? []}
             editAccount={row => setPanel({ type: 'resource', item: { type: 'account', row } })}
@@ -796,7 +887,7 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
       </CatPawRefreshScrollView>
     </TabPane>
     {canRecord && panel?.type === 'entry' && <TransactionForm fund={fund} accounts={accountRows} categories={categoryRows} recent={recent.data?.items}
-      previous={panel.transaction} template={panel.template} close={close}
+      previous={panel.transaction} template={panel.template} prefill={panel.prefill} close={close}
       saved={() => savedLocal(panel.transaction ? 'Đã cập nhật giao dịch' : 'Đã lưu giao dịch')}
       categoryCreated={row => {
         client.setQueryData<Category[]>([root, 'categories'], existing =>
@@ -831,6 +922,8 @@ function FundWorkspace({ fund, fundCount, profile, tab, changeTab, panel, setPan
       share={async url => { await Share.share({ message: url }); }} />}
     {panel?.type === 'budget' && <BudgetSheet fundId={fund.id} categories={categoryRows} close={close}
       saved={msg => { setPanel(null); notify(msg); }} />}
+    {panel?.type === 'receiptTemplates' && <ReceiptTemplateManagerSheet close={close}
+      onSaved={msg => notify(msg)} />}
     {canRecord && panel?.type === 'transaction' && <TransactionActions fund={fund} row={panel.row} saved={msg => savedLocal(msg ?? 'Đã xóa giao dịch')} close={close}
       edit={() => setPanel({ type: 'entry', transaction: panel.row })} />}
     {owner && panel?.type === 'member' && <MemberActions root={root} row={panel.row} close={close} saved={() => saved('Đã cập nhật thành viên')} />}

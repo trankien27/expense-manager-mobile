@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { withAndroidManifest, withDangerousMod, withMainApplication } = require('expo/config-plugins');
+const { withAndroidManifest, withAppBuildGradle, withDangerousMod, withMainApplication } = require('expo/config-plugins');
 
 function copyRecursive(srcDir, destDir) {
   if (!fs.existsSync(srcDir)) return;
@@ -79,6 +79,17 @@ module.exports = function withAndroidWidget(config) {
       );
     }
     mod.modResults.contents = contents;
+    return mod;
+  });
+
+  config = withAppBuildGradle(config, mod => {
+    const dep = 'implementation("com.google.mlkit:text-recognition:16.0.1")';
+    if (!mod.modResults.contents.includes('com.google.mlkit:text-recognition')) {
+      mod.modResults.contents = mod.modResults.contents.replace(
+        /dependencies\s*\{/,
+        `dependencies {\n    ${dep}`
+      );
+    }
     return mod;
   });
 

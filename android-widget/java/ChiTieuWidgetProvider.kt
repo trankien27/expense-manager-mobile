@@ -71,6 +71,20 @@ class ChiTieuWidgetProvider : AppWidgetProvider() {
       )
       views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
+      // Tap "Quét biên lai" button to launch directly into receipt picker -> OCR -> auto-filled entry.
+      val scanIntent = Intent(context, MainActivity::class.java).apply {
+        action = "com.trankien.expensemanager.ACTION_SCAN_RECEIPT"
+        putExtra("widget_action", "scan_receipt")
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+      }
+      val scanPendingIntent = PendingIntent.getActivity(
+        context,
+        widgetId + 20000,
+        scanIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      views.setOnClickPendingIntent(R.id.widget_scan_btn, scanPendingIntent)
+
       val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       val raw = prefs.getString(KEY_PAYLOAD, null)
 

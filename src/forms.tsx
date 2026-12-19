@@ -17,17 +17,24 @@ const kinds = Object.entries(kindLabel).map(([value, label]) => ({ value, label 
 const categoriesByKind = kinds.filter(option => option.value !== 'transfer');
 const accountKinds = Object.entries(accountLabel).map(([value, label]) => ({ value, label }));
 
-export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, close, saved, categoryCreated }: {
-  fund: Fund; accounts: Account[]; categories: Category[]; recent?: Transaction[]; previous?: Transaction; template?: Recurring;
+export type ReceiptPrefill = {
+  amount?: string;
+  note?: string;
+  kind?: Kind;
+  sourceLabel?: string;
+};
+
+export function TransactionForm({ fund, accounts, categories, recent = [], previous, template, prefill, close, saved, categoryCreated }: {
+  fund: Fund; accounts: Account[]; categories: Category[]; recent?: Transaction[]; previous?: Transaction; template?: Recurring; prefill?: ReceiptPrefill;
   close: () => void; saved: () => void; categoryCreated?: (row: Category) => void;
 }) {
   const { palette, surface, darkSurface, pillSurface } = useTheme();
   const active = accounts.filter(row => !row.archivedAt);
   const owner = fund.role === 'owner';
   const prefilled = categories.find(row => !row.archivedAt && row.id === template?.categoryId)?.id;
-  const [kind, setKind] = useState<Kind>(previous?.kind ?? 'expense');
-  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? '');
-  const [note, setNote] = useState(previous?.note ?? template?.note ?? '');
+  const [kind, setKind] = useState<Kind>(previous?.kind ?? prefill?.kind ?? 'expense');
+  const [amount, setAmount] = useState(previous?.amount ?? template?.lastAmount ?? prefill?.amount ?? '');
+  const [note, setNote] = useState(previous?.note ?? template?.note ?? prefill?.note ?? '');
   const [account, setAccount] = useState(previous?.accountId ?? active[0]?.id ?? '');
   const [target, setTarget] = useState(previous?.targetAccountId ?? '');
   const [category, setCategory] = useState(previous?.categoryId ?? prefilled ?? '');
@@ -246,6 +253,12 @@ export function TransactionForm({ fund, accounts, categories, recent = [], previ
         {item.value === kind && <Icon name="checkmark" size={18} />}</MotionPressable>)}</View></FadeSlide>}
       <KeyboardAvoidingView style={formStyles.entryBody} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={formStyles.entryScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          {prefill && <View style={formStyles.prefillBanner}>
+            <Icon name="sparkles-outline" size={16} color="#047857" />
+            <Text style={formStyles.prefillBannerText}>
+              {prefill.sourceLabel || 'Đã nhận diện từ biên lai'} · Chọn danh mục rồi bấm ✓ để lưu
+            </Text>
+          </View>}
           <MotionPressable accessibilityRole="button" accessibilityLabel="Nhập số tiền" onPress={() => setKeypadOpen(true)}
             scaleTo={0.985} style={[formStyles.amountCard, surface]}>
             <Text style={formStyles.amountLabel}>Số tiền · {kindLabel[kind]}</Text>
@@ -470,6 +483,8 @@ const formStyles = StyleSheet.create({
   kindMenuText: { color: colors.ink, fontSize: 15, fontWeight: '600' },
   entryBody: { flex: 1, zIndex: 1 },
   entryScroll: { padding: 16, paddingTop: 6, paddingBottom: 108, gap: 10, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  prefillBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 9 },
+  prefillBannerText: { flex: 1, fontSize: 12, fontWeight: '700', color: '#047857', lineHeight: 17 },
   kindSwitch: { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 16, backgroundColor: colors.light },
   kindOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12 },
   kindSelected: { backgroundColor: colors.white },
